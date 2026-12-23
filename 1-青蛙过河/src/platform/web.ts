@@ -50,6 +50,8 @@ export class WebPlatform implements Platform {
 
   vibrate(ms = 30): void {
     try {
+      const ua = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation;
+      if (ua && !ua.hasBeenActive) return;
       navigator.vibrate?.(ms);
     } catch {
       /* ignore */
