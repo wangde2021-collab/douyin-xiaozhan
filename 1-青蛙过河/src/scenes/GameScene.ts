@@ -2,14 +2,17 @@ import Phaser from 'phaser';
 import { DESIGN_HEIGHT, DESIGN_WIDTH, MAX_HEARTS, SAFE } from '../config';
 import { platform } from '../platform';
 import {
+  initSpeech,
   isMuted,
   playCorrect,
   playFail,
   playJump,
   playLevelClear,
   playTick,
+  playWaterFall,
   playWrong,
   setMuted,
+  speakWord,
   suspendAudio,
   unlockAudio,
 } from '../audio';
@@ -22,6 +25,7 @@ import {
   TOTAL_LEVELS,
   type LevelConfig,
   type StepQuestion,
+  type TierId,
   type WordEntry,
 } from '../data/vocab';
 import { ensureGameTextures } from '../graphics/textures';
@@ -43,6 +47,16 @@ const PREVIEW_Y = 292;
 const ACTIVE_Y = 472;
 const FROG_PAD_Y = 656;
 const FAST_ANSWER_SEC = 1.5;
+const RIVER_LEFT = SAFE.left;
+const RIVER_RIGHT = SAFE.right;
+const PAD_EDGE_MARGIN = 78;
+
+const TIER_DRIFT_SPEED: Record<TierId, number> = {
+  school: 48,
+  cet: 66,
+  kaoyan: 84,
+  ielts: 102,
+};
 
 export class GameScene extends Phaser.Scene {
   private dpr = 2;
@@ -62,11 +76,17 @@ export class GameScene extends Phaser.Scene {
   private wrongWords: WordEntry[] = [];
   private hasStartedFirstTap = false;
 
-  // 单步限时
+  // 单步限时与荷叶漂流状态
   private stepRemaining = 5;
   private stepDuration = 5;
   private lastTickWhole = -1;
   private activeQuestion!: StepQuestion;
+  private activeRowOffset = 0;
+  private activeRowDir: 1 | -1 = 1;
+  private activeRowSpeed = 48;
+  private activeMaxOffset = 44;
+  private currentPadDir: 1 | -1 = 1;
+  private currentPadSpeed = 55;
 
   // 场景对象
   private waveLines: { obj: Phaser.GameObjects.Rectangle; speed: number }[] = [];
@@ -107,6 +127,7 @@ export class GameScene extends Phaser.Scene {
   create(): void {
     this.dpr = Math.min(window.devicePixelRatio || 1, 3);
     ensureGameTextures(this);
+    initSpeech();
 
     const savedMuted = platform.getItem('muted', false);
     setMuted(savedMuted);
@@ -139,21 +160,57 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    const dt = delta / 1000;
+
     // 河水波纹始终轻柔流动
     for (const w of this.waveLines) {
-      w.obj.x += w.speed * (delta / 1000);
+      w.obj.x += w.speed * dt;
       if (w.obj.x > DESIGN_WIDTH + 120) w.obj.x = -120;
+    }
+
+    if (this.state !== 'PLAYING' && this.state !== 'ANIMATING') return;
+
+    // 前排可选荷叶/木板左右漂动（第1关第1步首次点击前仅极缓晃动，方便看清规则）
+    const isIntroFreeze = this.currentLevel === 1 && this.stepIndex === 0 && !this.hasStartedFirstTap;
+    const targetSpeed = isIntroFreeze ? 16 : this.activeRowSpeed;
+    this.activeRowOffset += this.activeRowDir * targetSpeed * dt;
+    if (this.activeRowOffset >= this.activeMaxOffset) {
+      this.activeRowOffset = this.activeMaxOffset;
+      this.activeRowDir = -1;
+    } else if (this.activeRowOffset <= -this.activeMaxOffset) {
+      this.activeRowOffset = -this.activeMaxOffset;
+      this.activeRowDir = 1;
+    }
+    for (const pad of this.activePads) {
+      pad.container.x = pad.baseX + this.activeRowOffset;
+    }
+    if (this.previewRow.visible) {
+      this.previewRow.x = -this.activeRowOffset * 0.65;
     }
 
     if (this.state !== 'PLAYING') return;
 
-    // 第1关第1步首次点击前不倒计时，避免新手刚打开还没看清规则就超时
-    if (this.currentLevel === 1 && this.stepIndex === 0 && !this.hasStartedFirstTap) {
+    // 第1关第1步首次点击前不倒计时
+    if (isIntroFreeze) {
       this.drawTimerBar(1, '首步不限时 · 点击对应荷叶起跳 👆', 0x22c55e);
       return;
     }
 
-    this.stepRemaining = Math.max(0, this.stepRemaining - delta / 1000);
+    // 青蛙脚下的荷叶同步左右漂向河岸边
+    let hitEdge = false;
+    if (this.currentPad) {
+      this.currentPad.x += this.currentPadDir * this.currentPadSpeed * dt;
+      this.frog.x = this.currentPad.x;
+      const leftEdge = RIVER_LEFT + PAD_EDGE_MARGIN;
+      const rightEdge = RIVER_RIGHT - PAD_EDGE_MARGIN;
+      if (this.currentPad.x <= leftEdge || this.currentPad.x >= rightEdge) {
+        this.currentPad.x = Phaser.Math.Clamp(this.currentPad.x, leftEdge, rightEdge);
+        this.frog.x = this.currentPad.x;
+        hitEdge = true;
+      }
+    }
+
+    this.stepRemaining = Math.max(0, this.stepRemaining - dt);
     const ratio = this.stepRemaining / this.stepDuration;
     const color = ratio > 0.5 ? 0x22c55e : ratio > 0.25 ? 0xf59e0b : 0xef4444;
     this.drawTimerBar(ratio, `${this.stepRemaining.toFixed(1)}s`, color);
@@ -171,10 +228,14 @@ export class GameScene extends Phaser.Scene {
           pad.container.y = pad.baseY + jitter;
         }
       }
+      if (this.currentPad) {
+        this.currentPad.y = FROG_PAD_Y + jitter * 0.85;
+        this.frog.y = this.frogBaseY + jitter * 0.85;
+      }
     }
 
-    if (this.stepRemaining <= 0) {
-      this.handleStepTimeout();
+    if (hitEdge || this.stepRemaining <= 0) {
+      this.handleStepTimeout(hitEdge);
     }
   }
 
@@ -192,10 +253,20 @@ export class GameScene extends Phaser.Scene {
       bg.fillRect(0, i * bandH, DESIGN_WIDTH, bandH + 2);
     }
 
-    // 两侧微弱芦苇岸线装饰
-    bg.fillStyle(0x134e4a, 0.45);
-    bg.fillRect(0, 0, 14, DESIGN_HEIGHT);
-    bg.fillRect(DESIGN_WIDTH - 14, 0, 14, DESIGN_HEIGHT);
+    // 河道左右边缘岸线（清晰提示碰到边上会掉河里）
+    bg.fillStyle(0x14532d, 0.72);
+    bg.fillRect(0, 160, RIVER_LEFT - 4, 595);
+    bg.fillRect(RIVER_RIGHT + 4, 160, DESIGN_WIDTH - (RIVER_RIGHT + 4), 595);
+    bg.fillStyle(0x86efac, 0.35);
+    bg.fillRect(RIVER_LEFT - 4, 160, 4, 595);
+    bg.fillRect(RIVER_RIGHT, 160, 4, 595);
+
+    // 岸边木桩点缀
+    bg.fillStyle(0x92400e, 0.9);
+    for (let py = 200; py <= 720; py += 65) {
+      bg.fillCircle(RIVER_LEFT - 10, py, 7);
+      bg.fillCircle(RIVER_RIGHT + 10, py, 7);
+    }
 
     // 动态水波纹
     for (let i = 0; i < 14; i++) {
@@ -464,6 +535,17 @@ export class GameScene extends Phaser.Scene {
       .setDepth(52)
       .setResolution(this.dpr);
 
+    const speakHit = this.add
+      .zone(SAFE.centerX, cardY + 150, SAFE.width - 40, 128)
+      .setDepth(53)
+      .setInteractive({ useHandCursor: true });
+    speakHit.on('pointerdown', () => {
+      unlockAudio();
+      if (this.state === 'PLAYING' && this.activeQuestion?.mode === 'en2zh') {
+        speakWord(this.activeQuestion.target.en);
+      }
+    });
+
     // 卡片底部提示条
     const footBg = this.add.graphics().setDepth(51);
     footBg.fillStyle(0xf1f5f9, 1);
@@ -516,8 +598,13 @@ export class GameScene extends Phaser.Scene {
       this.currentPad = null;
     }
 
-    this.startBank.setVisible(true).setY(668);
-    this.frog.setTexture('frog_idle').setPosition(SAFE.centerX, this.frogBaseY).setAngle(0);
+    this.startBank.setVisible(true).setY(668).setAlpha(1);
+    this.frog
+      .setTexture('frog_idle')
+      .setPosition(SAFE.centerX, this.frogBaseY)
+      .setAngle(0)
+      .setAlpha(1)
+      .setScale(0.95);
 
     this.updateHud();
     this.renderStep();
@@ -545,9 +632,9 @@ export class GameScene extends Phaser.Scene {
 
   private getRowXs(optionCount: 2 | 3): number[] {
     if (optionCount === 2) {
-      return [SAFE.centerX - 118, SAFE.centerX + 118];
+      return [SAFE.centerX - 115, SAFE.centerX + 115];
     }
-    return [SAFE.centerX - 204, SAFE.centerX, SAFE.centerX + 204];
+    return [SAFE.centerX - 182, SAFE.centerX, SAFE.centerX + 182];
   }
 
   private clearActivePads(): void {
@@ -566,6 +653,22 @@ export class GameScene extends Phaser.Scene {
     this.activeQuestion = buildStepQuestion(targetWord, this.levelCfg.options);
     this.stepDuration = this.levelCfg.timeLimitSec + (targetWord.en.length > 9 ? 0.5 : 0);
     this.stepRemaining = this.stepDuration;
+
+    // 配置前排荷叶横向漂流速度与摆动幅度
+    this.activeRowOffset = 0;
+    this.activeRowDir = this.stepIndex % 2 === 0 ? 1 : -1;
+    this.activeRowSpeed = TIER_DRIFT_SPEED[this.levelCfg.tier];
+    this.activeMaxOffset = this.levelCfg.options === 2 ? 96 : 44;
+
+    // 配置青蛙脚下荷叶向较远河岸漂流（刚好在限时结束时碰到河边掉河里）
+    if (this.currentPad) {
+      this.currentPadDir = this.currentPad.x > SAFE.centerX ? -1 : 1;
+      const targetEdge =
+        this.currentPadDir === -1 ? RIVER_LEFT + PAD_EDGE_MARGIN : RIVER_RIGHT - PAD_EDGE_MARGIN;
+      const dist = Math.max(40, Math.abs(targetEdge - this.currentPad.x));
+      this.currentPadSpeed = dist / this.stepDuration;
+      this.currentPad.setY(FROG_PAD_Y).setAngle(0).setAlpha(1);
+    }
 
     const tierMeta = getTierMeta(this.levelCfg.tier);
     this.refreshPreviewRow(tierMeta.padStyle, this.levelCfg.options);
@@ -587,14 +690,14 @@ export class GameScene extends Phaser.Scene {
     const len = q.promptText.length;
     const mainSize = isEn2Zh ? (len > 11 ? 42 : len > 8 ? 48 : 56) : len > 8 ? 40 : 48;
     this.promptMainText.setFontSize(mainSize).setText(q.promptText);
-    this.promptSubText.setText(q.promptSub);
+    this.promptSubText.setText(isEn2Zh ? `${q.promptSub}  🔊` : q.promptSub);
 
     this.feedbackText
       .setColor('#334155')
       .setText(
         this.combo >= 2
-          ? `🔥 连击 x${this.combo} 加成中！${FAST_ANSWER_SEC}秒内答对额外 +50`
-          : `⚡ ${FAST_ANSWER_SEC}秒内秒答 +50 分 · 3 颗心容错`,
+          ? `🔥 连击 x${this.combo} 加成中！荷叶漂到边会掉河里`
+          : `⚡ 跳中荷叶读英文！小心荷叶漂到岸边掉河里`,
       );
   }
 
@@ -602,7 +705,7 @@ export class GameScene extends Phaser.Scene {
     const opts = this.activeQuestion.options;
     const xs = this.getRowXs(this.levelCfg.options);
     const tex = padStyle === 'leaf' ? 'pad_leaf' : 'pad_plank';
-    const scale = this.levelCfg.options === 2 ? 1.0 : 0.93;
+    const scale = this.levelCfg.options === 2 ? 0.96 : 0.84;
 
     opts.forEach((opt, idx) => {
       const x = xs[idx];
@@ -699,6 +802,8 @@ export class GameScene extends Phaser.Scene {
     platform.setItem('best_score_session', Math.max(platform.getItem('best_score_session', 0), this.score));
     this.scoreText.setText(`${this.score} 分`);
 
+    // 跳上去的同时朗读英文单词语音
+    speakWord(this.activeQuestion.target.en);
     playJump();
     playCorrect(this.combo);
     platform.vibrate(18);
@@ -708,30 +813,31 @@ export class GameScene extends Phaser.Scene {
     pad.ring.lineStyle(5, 0x4ade80, 1);
     pad.ring.strokeEllipse(0, -4, 172, 112);
 
-    this.spawnSplash(pad.baseX, ACTIVE_Y + 12, 0xbef264, 8);
+    const tapX = pad.container.x;
+    this.spawnSplash(tapX, ACTIVE_Y + 12, 0xbef264, 8);
     this.showFloatingText(
-      pad.baseX,
+      tapX,
       ACTIVE_Y - 68,
-      isFast ? `⚡ 秒答 +${gained}` : `+${gained}`,
+      isFast ? `⚡ 🔊 +${gained}` : `🔊 +${gained}`,
       isFast ? '#fde047' : '#86efac',
     );
 
-    // 青蛙抛物线起跳
+    // 青蛙抛物线起跳（实时追踪移动中的荷叶 X 坐标）
     const startX = this.frog.x;
     const startY = this.frog.y;
-    const endX = pad.baseX;
     const endY = ACTIVE_Y - 16;
 
     this.frog.setTexture('frog_jump');
     this.tweens.addCounter({
       from: 0,
       to: 1,
-      duration: 280,
+      duration: 270,
       ease: 'Sine.easeInOut',
       onUpdate: (tw) => {
         const t = tw.getValue() ?? 0;
         const arc = Math.sin(t * Math.PI) * 95;
-        this.frog.x = Phaser.Math.Linear(startX, endX, t);
+        const liveX = pad.container.x;
+        this.frog.x = Phaser.Math.Linear(startX, liveX, t);
         this.frog.y = Phaser.Math.Linear(startY, endY, t) - arc;
         const sc = 0.95 + Math.sin(t * Math.PI) * 0.25;
         this.frog.setScale(sc);
@@ -739,7 +845,7 @@ export class GameScene extends Phaser.Scene {
       },
       onComplete: () => {
         this.frog.setTexture('frog_idle').setScale(0.95).setAngle(0);
-        this.spawnSplash(endX, ACTIVE_Y + 10, 0xffffff, 6);
+        this.spawnSplash(pad.container.x, ACTIVE_Y + 10, 0xffffff, 6);
         this.advanceAfterLand(pad);
       },
     });
@@ -781,9 +887,10 @@ export class GameScene extends Phaser.Scene {
 
     // 把青蛙和刚踩上的荷叶一起平滑往下滚动到蛙站位
     const texKey = landedPad.bg.texture.key;
+    const landedX = landedPad.container.x;
     if (this.currentPad) this.currentPad.destroy();
     this.currentPad = this.add
-      .image(landedPad.baseX, ACTIVE_Y, texKey)
+      .image(landedX, ACTIVE_Y, texKey)
       .setScale(landedPad.bg.scaleX)
       .setDepth(15);
 
@@ -807,6 +914,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.tweens.add({
       targets: this.frog,
+      x: landedX,
       y: this.frogBaseY,
       duration: 240,
       ease: 'Cubic.easeOut',
@@ -832,8 +940,9 @@ export class GameScene extends Phaser.Scene {
     pad.ring.clear();
     pad.ring.lineStyle(5, 0xf87171, 1);
     pad.ring.strokeEllipse(0, -4, 172, 112);
-    this.spawnSplash(pad.baseX, ACTIVE_Y + 8, 0xfca5a5, 8);
-    this.showFloatingText(pad.baseX, ACTIVE_Y - 56, '答错 -1 ❤️', '#fca5a5');
+    const px = pad.container.x;
+    this.spawnSplash(px, ACTIVE_Y + 8, 0xfca5a5, 8);
+    this.showFloatingText(px, ACTIVE_Y - 56, '答错 -1 ❤️', '#fca5a5');
 
     this.tweens.add({
       targets: pad.container,
@@ -859,7 +968,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private handleStepTimeout(): void {
+  private handleStepTimeout(hitEdge = false): void {
     this.state = 'ANIMATING';
     this.combo = 0;
     this.attemptCount += 1;
@@ -867,13 +976,34 @@ export class GameScene extends Phaser.Scene {
     this.recordWrongWord(this.activeQuestion.target);
     this.updateHud();
 
-    playWrong();
+    playWaterFall();
     platform.vibrate(55);
 
     const w = this.activeQuestion.target;
-    this.feedbackText.setColor('#dc2626').setText(`⏰ 超时！正解：${w.en} = ${w.zh}`);
+    const reason = hitEdge ? '💦 荷叶碰边掉河里了！' : '⏰ 超时落水！';
+    this.feedbackText.setColor('#dc2626').setText(`${reason}正解：${w.en} = ${w.zh}`);
 
-    // 整排沉水花，并高亮正确答案 0.9 秒
+    // 脚下荷叶倾斜沉水 & 青蛙扑通掉进河里
+    if (this.currentPad) {
+      this.tweens.add({
+        targets: this.currentPad,
+        y: FROG_PAD_Y + 34,
+        angle: this.currentPadDir * 24,
+        alpha: 0,
+        duration: 320,
+      });
+    }
+    this.spawnSplash(this.frog.x, this.frog.y + 12, 0x7dd3fc, 14);
+    this.showFloatingText(this.frog.x, this.frog.y - 42, '💦 掉河里 -1 ❤️', '#7dd3fc');
+    this.tweens.add({
+      targets: this.frog,
+      y: this.frogBaseY + 46,
+      scale: 0.45,
+      alpha: 0,
+      duration: 320,
+    });
+
+    // 高亮正确答案 0.9 秒
     for (const p of this.activePads) {
       p.bg.disableInteractive();
       const isRight = this.activeQuestion.options[p.optionIndex].isCorrect;
@@ -886,11 +1016,18 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    this.time.delayedCall(950, () => {
+    this.time.delayedCall(980, () => {
       if (this.hearts <= 0) {
         this.finishLevel(false);
       } else {
-        // 用同一关当前步再出一道新词继续跳
+        // 恢复青蛙位置（从河岸或中央荷叶重新起跳当前步）
+        this.frog.setAlpha(1).setScale(0.95).setAngle(0);
+        if (this.currentPad) {
+          this.currentPad.setPosition(SAFE.centerX, FROG_PAD_Y).setAngle(0).setAlpha(1);
+          this.frog.setPosition(SAFE.centerX, this.frogBaseY);
+        } else {
+          this.frog.setPosition(SAFE.centerX, this.frogBaseY);
+        }
         const extra = buildLevelPool(this.levelCfg.tier, 1)[0];
         this.levelWords[this.stepIndex] = extra;
         this.renderStep();
@@ -1162,11 +1299,18 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.wrongWords.slice(0, 4).forEach((item, idx) => {
         const wy = reviewY + 62 + idx * 62;
+        const rowHit = this.add
+          .zone(SAFE.centerX, wy, cardW - 60, 52)
+          .setInteractive({ useHandCursor: true });
+        rowHit.on('pointerdown', () => {
+          unlockAudio();
+          speakWord(item.en);
+        });
         this.modalContainer.add([
           this.add
-            .text(cardX + 44, wy, `${item.en}  ${item.ipa}`, {
+            .text(cardX + 44, wy, `🔊 ${item.en}  ${item.ipa}`, {
               fontFamily: 'sans-serif',
-              fontSize: '23px',
+              fontSize: '22px',
               color: '#0f172a',
               fontStyle: 'bold',
             })
@@ -1181,6 +1325,7 @@ export class GameScene extends Phaser.Scene {
             })
             .setOrigin(1, 0.5)
             .setResolution(this.dpr),
+          rowHit,
         ]);
       });
     }

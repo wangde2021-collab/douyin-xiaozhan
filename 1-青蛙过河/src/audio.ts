@@ -1,9 +1,11 @@
-/** 零资源音效：WebAudio 合成，首次触摸后解锁 */
+/** 零资源音效 + 英文语音朗读 */
 let ctx: AudioContext | null = null;
 let muted = false;
+let cachedEnVoice: SpeechSynthesisVoice | null = null;
 
 export function setMuted(v: boolean): void {
   muted = v;
+  if (v) stopSpeech();
 }
 
 export function isMuted(): boolean {
@@ -19,10 +21,64 @@ export function unlockAudio(): void {
     ctx = new AC();
   }
   if (ctx.state === 'suspended') void ctx.resume();
+  pickEnglishVoice();
 }
 
 export function suspendAudio(): void {
   if (ctx?.state === 'running') void ctx.suspend();
+  stopSpeech();
+}
+
+function pickEnglishVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  if (cachedEnVoice) return cachedEnVoice;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+  cachedEnVoice =
+    voices.find((v) => v.lang === 'en-US' && !v.localService) ??
+    voices.find((v) => v.lang === 'en-US') ??
+    voices.find((v) => v.lang.startsWith('en-')) ??
+    null;
+  return cachedEnVoice;
+}
+
+export function initSpeech(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  pickEnglishVoice();
+  window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+    cachedEnVoice = null;
+    pickEnglishVoice();
+  });
+}
+
+export function stopSpeech(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * 朗读英文单词（必须在用户点击事件内同步调用以兼容移动端 WebView）
+ */
+export function speakWord(word: string): void {
+  if (muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const utter = new SpeechSynthesisUtterance(word);
+    utter.lang = 'en-US';
+    utter.rate = 0.92;
+    utter.pitch = 1.0;
+    utter.volume = 1.0;
+    const voice = pickEnglishVoice();
+    if (voice) utter.voice = voice;
+    synth.speak(utter);
+  } catch {
+    /* 容器不支持语音合成时静默降级 */
+  }
 }
 
 function tone(
@@ -30,7 +86,7 @@ function tone(
   freqEnd: number,
   durMs: number,
   type: OscillatorType = 'sine',
-  gain = 0.14,
+  gain = 0.1,
   delaySec = 0,
 ): void {
   if (muted || !ctx || ctx.state !== 'running') return;
@@ -51,30 +107,34 @@ function tone(
 }
 
 export function playJump(): void {
-  tone(320, 680, 95, 'sine', 0.13);
+  tone(340, 620, 75, 'sine', 0.07);
 }
 
 export function playCorrect(combo: number): void {
-  const step = Math.min(combo, 6) * 35;
-  tone(523 + step, 523 + step, 90, 'triangle', 0.13, 0);
-  tone(659 + step, 784 + step, 130, 'triangle', 0.14, 0.06);
+  const step = Math.min(combo, 6) * 30;
+  tone(523 + step, 659 + step, 85, 'triangle', 0.07, 0);
 }
 
 export function playWrong(): void {
   tone(220, 110, 180, 'sawtooth', 0.1, 0);
-  tone(150, 95, 160, 'sine', 0.14, 0.05);
+  tone(150, 95, 160, 'sine', 0.13, 0.05);
+}
+
+export function playWaterFall(): void {
+  tone(360, 95, 260, 'sine', 0.14, 0);
+  tone(240, 80, 220, 'triangle', 0.1, 0.06);
 }
 
 export function playTick(): void {
-  tone(880, 820, 45, 'sine', 0.05);
+  tone(880, 820, 40, 'sine', 0.04);
 }
 
 export function playLevelClear(): void {
   const notes = [523, 659, 784, 1046];
-  notes.forEach((n, i) => tone(n, n, 140, 'triangle', 0.14, i * 0.085));
+  notes.forEach((n, i) => tone(n, n, 140, 'triangle', 0.12, i * 0.085));
 }
 
 export function playFail(): void {
   const notes = [392, 349, 294];
-  notes.forEach((n, i) => tone(n, n * 0.94, 180, 'sine', 0.13, i * 0.12));
+  notes.forEach((n, i) => tone(n, n * 0.94, 180, 'sine', 0.12, i * 0.12));
 }
