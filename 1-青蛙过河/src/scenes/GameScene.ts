@@ -353,7 +353,7 @@ export class GameScene extends Phaser.Scene {
         }
         ctx.restore();
 
-        // 4. 左右自然弯曲河岸（浅水边缘 -> 泥岸 -> 丰茂草坡）
+        // 4. 左右自然弯曲河岸（浅水边缘 -> 泥岸 -> 丰茂草坡，延伸到底部避免截断感）
         const drawSideBank = (isLeft: boolean) => {
           const edgeBase = isLeft ? RIVER_LEFT : RIVER_RIGHT;
           const dir = isLeft ? 1 : -1;
@@ -363,11 +363,11 @@ export class GameScene extends Phaser.Scene {
           ctx.beginPath();
           ctx.moveTo(isLeft ? 0 : W, 140);
           ctx.lineTo(edgeBase + dir * 16, 140);
-          for (let y = 140; y <= 760; y += 90) {
+          for (let y = 140; y <= H; y += 90) {
             const wave = Math.sin(y * 0.015 + (isLeft ? 0 : 2)) * 9;
             ctx.quadraticCurveTo(edgeBase + dir * (20 + wave), y + 45, edgeBase + dir * (14 - wave * 0.5), y + 90);
           }
-          ctx.lineTo(isLeft ? 0 : W, 760);
+          ctx.lineTo(isLeft ? 0 : W, H);
           ctx.closePath();
           ctx.fill();
 
@@ -376,11 +376,11 @@ export class GameScene extends Phaser.Scene {
           ctx.beginPath();
           ctx.moveTo(isLeft ? 0 : W, 140);
           ctx.lineTo(edgeBase + dir * 4, 140);
-          for (let y = 140; y <= 760; y += 80) {
+          for (let y = 140; y <= H; y += 80) {
             const wave = Math.cos(y * 0.018 + (isLeft ? 1 : 0)) * 7;
             ctx.quadraticCurveTo(edgeBase + dir * (6 + wave), y + 40, edgeBase + dir * 3, y + 80);
           }
-          ctx.lineTo(isLeft ? 0 : W, 760);
+          ctx.lineTo(isLeft ? 0 : W, H);
           ctx.closePath();
           ctx.fill();
 
@@ -390,11 +390,11 @@ export class GameScene extends Phaser.Scene {
           ctx.beginPath();
           ctx.moveTo(isLeft ? 0 : W, 140);
           ctx.lineTo(edgeBase - dir * 2, 140);
-          for (let y = 140; y <= 760; y += 80) {
+          for (let y = 140; y <= H; y += 80) {
             const wave = Math.cos(y * 0.018 + (isLeft ? 1 : 0)) * 7;
             ctx.quadraticCurveTo(edgeBase + dir * wave, y + 40, edgeBase - dir * 3, y + 80);
           }
-          ctx.lineTo(isLeft ? 0 : W, 760);
+          ctx.lineTo(isLeft ? 0 : W, H);
           ctx.closePath();
           ctx.fill();
 
@@ -404,7 +404,7 @@ export class GameScene extends Phaser.Scene {
           ctx.stroke();
 
           // 岸边鹅卵石、草丛和小野花装饰
-          for (let y = 190; y <= 710; y += 74) {
+          for (let y = 190; y <= 730; y += 74) {
             const px = edgeBase - dir * 12;
             ctx.fillStyle = '#94a3b8';
             ctx.beginPath();
@@ -944,13 +944,14 @@ export class GameScene extends Phaser.Scene {
       this.voiceChip.setVisible(false);
     }
 
+    const padWord = getTierMeta(this.levelCfg.tier).padStyle === 'leaf' ? '荷叶' : '木筏';
     this.drawFeedbackStrip(0xfef3c7, 0xf59e0b);
     this.feedbackText
       .setColor('#92400e')
       .setText(
         this.combo >= 2
-          ? `连击 x${this.combo} 加成！小心荷叶漂到岸边`
-          : `跳中荷叶即读发音 · 小心荷叶漂到岸边`,
+          ? `连击 x${this.combo} 加成！小心${padWord}漂到岸边`
+          : `跳中${padWord}即读发音 · 小心${padWord}漂到岸边`,
       );
   }
 
