@@ -253,19 +253,20 @@ export class GameScene extends Phaser.Scene {
       bg.fillRect(0, i * bandH, DESIGN_WIDTH, bandH + 2);
     }
 
-    // 河道左右边缘岸线（清晰提示碰到边上会掉河里）
-    bg.fillStyle(0x14532d, 0.72);
-    bg.fillRect(0, 160, RIVER_LEFT - 4, 595);
-    bg.fillRect(RIVER_RIGHT + 4, 160, DESIGN_WIDTH - (RIVER_RIGHT + 4), 595);
-    bg.fillStyle(0x86efac, 0.35);
-    bg.fillRect(RIVER_LEFT - 4, 160, 4, 595);
-    bg.fillRect(RIVER_RIGHT, 160, 4, 595);
+    // 河道左右边缘岸线（清晰提示碰到边上会掉河里，置于水波纹之上）
+    const bankEdge = this.add.graphics().setDepth(2);
+    bankEdge.fillStyle(0x124734, 1);
+    bankEdge.fillRect(0, 160, RIVER_LEFT - 4, 595);
+    bankEdge.fillRect(RIVER_RIGHT + 4, 160, DESIGN_WIDTH - (RIVER_RIGHT + 4), 595);
+    bankEdge.fillStyle(0x86efac, 0.45);
+    bankEdge.fillRect(RIVER_LEFT - 4, 160, 4, 595);
+    bankEdge.fillRect(RIVER_RIGHT, 160, 4, 595);
 
     // 岸边木桩点缀
-    bg.fillStyle(0x92400e, 0.9);
+    bankEdge.fillStyle(0x92400e, 0.95);
     for (let py = 200; py <= 720; py += 65) {
-      bg.fillCircle(RIVER_LEFT - 10, py, 7);
-      bg.fillCircle(RIVER_RIGHT + 10, py, 7);
+      bankEdge.fillCircle(RIVER_LEFT - 10, py, 7);
+      bankEdge.fillCircle(RIVER_RIGHT + 10, py, 7);
     }
 
     // 动态水波纹
