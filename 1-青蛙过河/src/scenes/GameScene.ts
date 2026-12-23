@@ -3,6 +3,7 @@ import { DESIGN_HEIGHT, DESIGN_WIDTH, MAX_HEARTS, SAFE } from '../config';
 import { platform } from '../platform';
 import {
   initSpeech,
+  isBgmMuted,
   isMuted,
   playCorrect,
   playFail,
@@ -11,6 +12,8 @@ import {
   playTick,
   playWaterFall,
   playWrong,
+  resumeAudio,
+  setBgmMuted,
   setMuted,
   speakWord,
   suspendAudio,
@@ -106,6 +109,7 @@ export class GameScene extends Phaser.Scene {
   private scoreText!: Phaser.GameObjects.Text;
   private comboText!: Phaser.GameObjects.Text;
   private muteText!: Phaser.GameObjects.Text;
+  private bgmText!: Phaser.GameObjects.Text;
 
   // 计时条 & 题干卡
   private timerFill!: Phaser.GameObjects.Graphics;
@@ -131,6 +135,8 @@ export class GameScene extends Phaser.Scene {
 
     const savedMuted = platform.getItem('muted', false);
     setMuted(savedMuted);
+    const savedBgmMuted = platform.getItem('bgm_muted', false);
+    setBgmMuted(savedBgmMuted);
     const savedLevel = platform.getItem('last_level', 1);
     this.score = platform.getItem('best_score_session', 0);
     this.currentLevel = Math.max(1, Math.min(TOTAL_LEVELS, savedLevel));
@@ -151,6 +157,7 @@ export class GameScene extends Phaser.Scene {
       }
     });
     platform.onResume(() => {
+      resumeAudio();
       if (this.scene.isPaused()) {
         this.scene.resume();
       }
@@ -416,9 +423,9 @@ export class GameScene extends Phaser.Scene {
 
     // 右侧：分数 & 连击
     this.scoreText = this.add
-      .text(SAFE.right - 68, SAFE.top + 25, '0', {
+      .text(SAFE.right - 114, SAFE.top + 25, '0', {
         fontFamily: 'sans-serif',
-        fontSize: '26px',
+        fontSize: '25px',
         color: '#fde047',
         fontStyle: 'bold',
       })
@@ -427,9 +434,9 @@ export class GameScene extends Phaser.Scene {
       .setResolution(this.dpr);
 
     this.comboText = this.add
-      .text(SAFE.right - 68, SAFE.top + 54, '', {
+      .text(SAFE.right - 114, SAFE.top + 54, '', {
         fontFamily: 'sans-serif',
-        fontSize: '19px',
+        fontSize: '18px',
         color: '#fdba74',
         fontStyle: 'bold',
       })
@@ -437,14 +444,14 @@ export class GameScene extends Phaser.Scene {
       .setDepth(52)
       .setResolution(this.dpr);
 
-    // 声音开关
-    const muteCircle = this.add.circle(SAFE.right - 34, SAFE.top + 37, 22, 0x0f3b54).setDepth(52);
+    // 声音总开关（音效+语音）
+    const muteCircle = this.add.circle(SAFE.right - 80, SAFE.top + 37, 21, 0x0f3b54).setDepth(52);
     muteCircle.setStrokeStyle(2, 0x38bdf8, 0.5);
     muteCircle.setInteractive({ useHandCursor: true });
     this.muteText = this.add
-      .text(SAFE.right - 34, SAFE.top + 37, isMuted() ? '🔇' : '🔊', {
+      .text(SAFE.right - 80, SAFE.top + 37, isMuted() ? '🔇' : '🔊', {
         fontFamily: 'sans-serif',
-        fontSize: '24px',
+        fontSize: '22px',
       })
       .setOrigin(0.5)
       .setDepth(53)
@@ -455,6 +462,26 @@ export class GameScene extends Phaser.Scene {
       setMuted(next);
       platform.setItem('muted', next);
       this.muteText.setText(next ? '🔇' : '🔊');
+    });
+
+    // 背景音乐独立开关
+    const bgmCircle = this.add.circle(SAFE.right - 32, SAFE.top + 37, 21, 0x0f3b54).setDepth(52);
+    bgmCircle.setStrokeStyle(2, 0x38bdf8, 0.5);
+    bgmCircle.setInteractive({ useHandCursor: true });
+    this.bgmText = this.add
+      .text(SAFE.right - 32, SAFE.top + 37, isBgmMuted() ? '🚫' : '🎵', {
+        fontFamily: 'sans-serif',
+        fontSize: '22px',
+      })
+      .setOrigin(0.5)
+      .setDepth(53)
+      .setResolution(this.dpr);
+    bgmCircle.on('pointerdown', () => {
+      unlockAudio();
+      const next = !isBgmMuted();
+      setBgmMuted(next);
+      platform.setItem('bgm_muted', next);
+      this.bgmText.setText(next ? '🚫' : '🎵');
     });
   }
 

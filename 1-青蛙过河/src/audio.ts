@@ -1,18 +1,22 @@
-/** 零资源音效 + 英文语音朗读 */
+/** 零资源音效 + 轻快背景音乐 + 英文语音朗读 */
 let ctx: AudioContext | null = null;
+let bgmGain: GainNode | null = null;
+let bgmFilter: BiquadFilterNode | null = null;
+let bgmTimer: number | null = null;
+let bgmStep = 0;
+let bgmLoopCount = 0;
+let duckUntil = 0;
+
 let muted = false;
+let bgmMuted = false;
 let cachedEnVoice: SpeechSynthesisVoice | null = null;
 
-export function setMuted(v: boolean): void {
-  muted = v;
-  if (v) stopSpeech();
-}
+// 16步轻快池塘五声音阶旋律（C大调 -> F -> Am -> G）
+const MELODY_A = [523.25, 659.25, 783.99, 659.25, 880, 783.99, 659.25, 587.33, 523.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 0];
+const MELODY_B = [659.25, 783.99, 880, 783.99, 1046.5, 880, 783.99, 659.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 587.33, 0];
+const BASS = [130.81, 174.61, 110.0, 98.0];
 
-export function isMuted(): boolean {
-  return muted;
-}
-
-export function unlockAudio(): void {
+function ensureGraph(): void {
   if (!ctx) {
     const AC =
       window.AudioContext ??
@@ -20,13 +24,121 @@ export function unlockAudio(): void {
     if (!AC) return;
     ctx = new AC();
   }
-  if (ctx.state === 'suspended') void ctx.resume();
+  if (!bgmGain && ctx) {
+    bgmFilter = ctx.createBiquadFilter();
+    bgmFilter.type = 'lowpass';
+    bgmFilter.frequency.value = 1350;
+    bgmGain = ctx.createGain();
+    bgmGain.gain.value = 0.28;
+    bgmFilter.connect(bgmGain).connect(ctx.destination);
+  }
+}
+
+export function setMuted(v: boolean): void {
+  muted = v;
+  if (v) {
+    stopSpeech();
+    stopBgmLoop();
+  } else {
+    syncBgmState();
+  }
+}
+
+export function isMuted(): boolean {
+  return muted;
+}
+
+export function setBgmMuted(v: boolean): void {
+  bgmMuted = v;
+  if (v) stopBgmLoop();
+  else syncBgmState();
+}
+
+export function isBgmMuted(): boolean {
+  return bgmMuted;
+}
+
+export function unlockAudio(): void {
+  ensureGraph();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
+    void ctx.resume().then(() => syncBgmState());
+  } else {
+    syncBgmState();
+  }
   pickEnglishVoice();
 }
 
+export function resumeAudio(): void {
+  if (ctx?.state === 'suspended') {
+    void ctx.resume().then(() => syncBgmState());
+  } else {
+    syncBgmState();
+  }
+}
+
 export function suspendAudio(): void {
+  stopBgmLoop();
   if (ctx?.state === 'running') void ctx.suspend();
   stopSpeech();
+}
+
+function syncBgmState(): void {
+  if (muted || bgmMuted || !ctx || ctx.state !== 'running') {
+    stopBgmLoop();
+    return;
+  }
+  if (bgmTimer !== null) return;
+  bgmTimer = window.setInterval(tickBgm, 250);
+}
+
+function stopBgmLoop(): void {
+  if (bgmTimer !== null) {
+    clearInterval(bgmTimer);
+    bgmTimer = null;
+  }
+}
+
+function tickBgm(): void {
+  if (muted || bgmMuted || !ctx || ctx.state !== 'running' || !bgmFilter || !bgmGain) return;
+
+  const now = ctx.currentTime;
+  // 朗读英文单词期间自动闪避背景音乐音量
+  const targetMaster = now < duckUntil ? 0.08 : 0.28;
+  bgmGain.gain.setTargetAtTime(targetMaster, now, 0.06);
+
+  const idx = bgmStep % 16;
+  const melody = bgmLoopCount % 2 === 0 ? MELODY_A : MELODY_B;
+  const freq = melody[idx];
+  if (freq > 0) {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.23);
+    osc.connect(g).connect(bgmFilter);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
+  if (idx % 4 === 0) {
+    const bassFreq = BASS[idx / 4];
+    const bass = ctx.createOscillator();
+    const bg = ctx.createGain();
+    bass.type = 'sine';
+    bass.frequency.setValueAtTime(bassFreq, now);
+    bg.gain.setValueAtTime(0.0001, now);
+    bg.gain.linearRampToValueAtTime(0.16, now + 0.02);
+    bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
+    bass.connect(bg).connect(bgmFilter);
+    bass.start(now);
+    bass.stop(now + 0.68);
+  }
+
+  bgmStep += 1;
+  if (bgmStep % 16 === 0) bgmLoopCount += 1;
 }
 
 function pickEnglishVoice(): SpeechSynthesisVoice | null {
@@ -65,6 +177,7 @@ export function stopSpeech(): void {
  */
 export function speakWord(word: string): void {
   if (muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  if (ctx) duckUntil = ctx.currentTime + 1.1;
   try {
     const synth = window.speechSynthesis;
     synth.cancel();
