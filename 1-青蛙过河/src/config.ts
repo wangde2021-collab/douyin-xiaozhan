@@ -4,8 +4,8 @@ export const DESIGN_HEIGHT = 1280;
 
 /** 抖音信息流安全区：避开顶部状态栏、右侧互动按钮(x>605)和底部文案区(y>1130) */
 export const SAFE = {
-  left: 24,
-  right: 602,
+  left: 28,
+  right: 662,
   top: 76,
   bottom: 1126,
   get width() {

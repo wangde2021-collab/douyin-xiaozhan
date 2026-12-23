@@ -118,11 +118,11 @@ export function ensureGameTextures(scene: Phaser.Scene): void {
       ctx.stroke();
     }
 
-    // 左右麻绳捆绑
-    for (const rx of [x + 22, x + pw - 28]) {
+    // 左右麻绳捆绑（贴近边缘，给中间文字留足空间）
+    for (const rx of [x + 11, x + pw - 17]) {
       ctx.fillStyle = '#e6d3a7';
       ctx.beginPath();
-      ctx.roundRect(rx, y - 2, 7, ph + 4, 3);
+      ctx.roundRect(rx, y - 2, 6, ph + 4, 3);
       ctx.fill();
       ctx.strokeStyle = '#8b6f3d';
       ctx.lineWidth = 1.5;

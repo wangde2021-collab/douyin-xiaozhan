@@ -390,15 +390,15 @@ export class GameScene extends Phaser.Scene {
     // 计时条底槽
     const barBg = this.add.graphics().setDepth(50);
     barBg.fillStyle(0x051c29, 0.82);
-    barBg.fillRoundedRect(SAFE.left + 4, 756, SAFE.width - 8, 28, 14);
+    barBg.fillRoundedRect(SAFE.left + 4, 750, SAFE.width - 8, 36, 18);
     barBg.lineStyle(2, 0x38bdf8, 0.35);
-    barBg.strokeRoundedRect(SAFE.left + 4, 756, SAFE.width - 8, 28, 14);
+    barBg.strokeRoundedRect(SAFE.left + 4, 750, SAFE.width - 8, 36, 18);
 
     this.timerFill = this.add.graphics().setDepth(51);
     this.timerLabel = this.add
-      .text(SAFE.centerX, 770, '', {
+      .text(SAFE.centerX, 768, '', {
         fontFamily: 'sans-serif',
-        fontSize: '18px',
+        fontSize: '20px',
         color: '#ffffff',
         fontStyle: 'bold',
       })
@@ -484,11 +484,11 @@ export class GameScene extends Phaser.Scene {
   private drawTimerBar(ratio: number, label: string, color: number): void {
     const clamped = Math.max(0, Math.min(1, ratio));
     const maxW = SAFE.width - 16;
-    const w = Math.max(16, Math.round(maxW * clamped));
+    const w = Math.max(20, Math.round(maxW * clamped));
     this.timerFill.clear();
     if (clamped > 0.01) {
       this.timerFill.fillStyle(color, 1);
-      this.timerFill.fillRoundedRect(SAFE.left + 8, 760, w, 20, 10);
+      this.timerFill.fillRoundedRect(SAFE.left + 8, 754, w, 28, 14);
     }
     this.timerLabel.setText(label);
   }
@@ -545,9 +545,9 @@ export class GameScene extends Phaser.Scene {
 
   private getRowXs(optionCount: 2 | 3): number[] {
     if (optionCount === 2) {
-      return [SAFE.centerX - 110, SAFE.centerX + 110];
+      return [SAFE.centerX - 118, SAFE.centerX + 118];
     }
-    return [SAFE.centerX - 190, SAFE.centerX, SAFE.centerX + 190];
+    return [SAFE.centerX - 204, SAFE.centerX, SAFE.centerX + 204];
   }
 
   private clearActivePads(): void {
@@ -602,7 +602,7 @@ export class GameScene extends Phaser.Scene {
     const opts = this.activeQuestion.options;
     const xs = this.getRowXs(this.levelCfg.options);
     const tex = padStyle === 'leaf' ? 'pad_leaf' : 'pad_plank';
-    const scale = this.levelCfg.options === 2 ? 0.98 : 0.88;
+    const scale = this.levelCfg.options === 2 ? 1.0 : 0.93;
 
     opts.forEach((opt, idx) => {
       const x = xs[idx];
@@ -614,7 +614,17 @@ export class GameScene extends Phaser.Scene {
 
       const isEn = this.activeQuestion.mode === 'zh2en';
       const len = opt.label.length;
-      const fontSize = isEn ? (len >= 9 ? 22 : len >= 7 ? 25 : 28) : len >= 6 ? 23 : 27;
+      const fontSize = isEn
+        ? len >= 9
+          ? 21
+          : len >= 7
+            ? 24
+            : 27
+        : len >= 5
+          ? 22
+          : len >= 4
+            ? 24
+            : 27;
 
       const label = this.add
         .text(0, -4, opt.label, {
@@ -625,7 +635,7 @@ export class GameScene extends Phaser.Scene {
           align: 'center',
           stroke: padStyle === 'leaf' ? '#0f5132' : '#451a03',
           strokeThickness: 5,
-          wordWrap: { width: this.levelCfg.options === 2 ? 172 : 150 },
+          wordWrap: { width: this.levelCfg.options === 2 ? 176 : 154 },
         })
         .setOrigin(0.5)
         .setResolution(this.dpr);
