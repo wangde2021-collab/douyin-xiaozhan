@@ -1,13 +1,16 @@
-export type TierId = 'school' | 'cet' | 'kaoyan' | 'ielts';
+import fullData from './vocab-full.json';
 
+export type TierId = 'school' | 'cet' | 'kaoyan' | 'ielts';
 export type QuestionMode = 'en2zh' | 'zh2en';
 
 export interface WordEntry {
   en: string;
-  zh: string;
-  pos: 'v.' | 'n.' | 'adj.' | 'adv.';
+  zh: string; // 荷叶/木筏上显示的精简释义（<=8字）
+  fullZh: string; // 底部题板/错词本展示的完整核心释义
+  pos: string;
   ipa: string;
   tier: TierId;
+  tag?: string; // 单元/课时标签
 }
 
 export interface TierMeta {
@@ -15,6 +18,7 @@ export interface TierMeta {
   name: string;
   shortName: string;
   subtitle: string;
+  wordCount: number;
   startLevel: number;
   endLevel: number;
   color: number;
@@ -27,12 +31,153 @@ export interface TierMeta {
   bankRim: number;
 }
 
+type CompactRow = [string, string, string, string, string, string];
+const rawFull = fullData as { kaoyan: CompactRow[]; ielts: CompactRow[] };
+
+const w = (
+  en: string,
+  zh: string,
+  pos: string,
+  ipa: string,
+  tier: TierId,
+  tag?: string,
+): WordEntry => ({ en, zh, fullZh: zh, pos, ipa, tier, tag });
+
+const SCHOOL_WORDS: WordEntry[] = [
+  w('achieve', '实现；达到', 'v.', '/əˈtʃiːv/', 'school', '中学高频'),
+  w('active', '积极的', 'adj.', '/ˈæktɪv/', 'school', '中学高频'),
+  w('advice', '建议；忠告', 'n.', '/ədˈvaɪs/', 'school', '中学高频'),
+  w('afford', '负担得起', 'v.', '/əˈfɔːd/', 'school', '中学高频'),
+  w('agree', '同意；赞成', 'v.', '/əˈɡriː/', 'school', '中学高频'),
+  w('allow', '允许；准许', 'v.', '/əˈlaʊ/', 'school', '中学高频'),
+  w('ancient', '古老的', 'adj.', '/ˈeɪnʃənt/', 'school', '中学高频'),
+  w('appear', '出现；显得', 'v.', '/əˈpɪə/', 'school', '中学高频'),
+  w('avoid', '避免；避开', 'v.', '/əˈvɔɪd/', 'school', '中学高频'),
+  w('brave', '勇敢的', 'adj.', '/breɪv/', 'school', '中学高频'),
+  w('bridge', '桥梁', 'n.', '/brɪdʒ/', 'school', '中学高频'),
+  w('bright', '明亮的', 'adj.', '/braɪt/', 'school', '中学高频'),
+  w('cancel', '取消', 'v.', '/ˈkænsl/', 'school', '中学高频'),
+  w('chance', '机会；概率', 'n.', '/tʃɑːns/', 'school', '中学高频'),
+  w('choose', '选择', 'v.', '/tʃuːz/', 'school', '中学高频'),
+  w('clever', '聪明的', 'adj.', '/ˈklevə/', 'school', '中学高频'),
+  w('common', '常见的', 'adj.', '/ˈkɒmən/', 'school', '中学高频'),
+  w('compare', '比较；对比', 'v.', '/kəmˈpeə/', 'school', '中学高频'),
+  w('create', '创造；创作', 'v.', '/kriˈeɪt/', 'school', '中学高频'),
+  w('danger', '危险', 'n.', '/ˈdeɪndʒə/', 'school', '中学高频'),
+  w('decide', '决定', 'v.', '/dɪˈsaɪd/', 'school', '中学高频'),
+  w('depend', '取决于', 'v.', '/dɪˈpend/', 'school', '中学高频'),
+  w('develop', '发展；培养', 'v.', '/dɪˈveləp/', 'school', '中学高频'),
+  w('divide', '划分；分配', 'v.', '/dɪˈvaɪd/', 'school', '中学高频'),
+  w('effort', '努力；尽力', 'n.', '/ˈefət/', 'school', '中学高频'),
+  w('encourage', '鼓励', 'v.', '/ɪnˈkʌrɪdʒ/', 'school', '中学高频'),
+  w('energy', '能量；精力', 'n.', '/ˈenədʒi/', 'school', '中学高频'),
+  w('expect', '期待；预料', 'v.', '/ɪkˈspekt/', 'school', '中学高频'),
+  w('explain', '解释；说明', 'v.', '/ɪkˈspleɪn/', 'school', '中学高频'),
+  w('famous', '著名的', 'adj.', '/ˈfeɪməs/', 'school', '中学高频'),
+  w('forest', '森林', 'n.', '/ˈfɒrɪst/', 'school', '中学高频'),
+  w('forget', '忘记', 'v.', '/fəˈɡet/', 'school', '中学高频'),
+  w('habit', '习惯', 'n.', '/ˈhæbɪt/', 'school', '中学高频'),
+  w('honest', '诚实的', 'adj.', '/ˈɒnɪst/', 'school', '中学高频'),
+  w('improve', '改善；提高', 'v.', '/ɪmˈpruːv/', 'school', '中学高频'),
+  w('invent', '发明；创造', 'v.', '/ɪnˈvent/', 'school', '中学高频'),
+  w('journey', '旅程；旅行', 'n.', '/ˈdʒɜːni/', 'school', '中学高频'),
+  w('manage', '管理；设法', 'v.', '/ˈmænɪdʒ/', 'school', '中学高频'),
+  w('memory', '记忆；回忆', 'n.', '/ˈmeməri/', 'school', '中学高频'),
+  w('nature', '自然；天性', 'n.', '/ˈneɪtʃə/', 'school', '中学高频'),
+  w('patient', '耐心的', 'adj.', '/ˈpeɪʃnt/', 'school', '中学高频'),
+  w('protect', '保护', 'v.', '/prəˈtekt/', 'school', '中学高频'),
+  w('provide', '提供', 'v.', '/prəˈvaɪd/', 'school', '中学高频'),
+  w('remain', '保持；剩余', 'v.', '/rɪˈmeɪn/', 'school', '中学高频'),
+  w('silent', '安静的', 'adj.', '/ˈsaɪlənt/', 'school', '中学高频'),
+];
+
+const CET_WORDS: WordEntry[] = [
+  w('abandon', '放弃；抛弃', 'v.', '/əˈbændən/', 'cet', '四六级核心'),
+  w('absorb', '吸收；吸引', 'v.', '/əbˈzɔːb/', 'cet', '四六级核心'),
+  w('abundant', '丰富的', 'adj.', '/əˈbʌndənt/', 'cet', '四六级核心'),
+  w('accurate', '准确的', 'adj.', '/ˈækjərət/', 'cet', '四六级核心'),
+  w('adapt', '适应；改编', 'v.', '/əˈdæpt/', 'cet', '四六级核心'),
+  w('adequate', '足够的', 'adj.', '/ˈædɪkwət/', 'cet', '四六级核心'),
+  w('adopt', '采用；收养', 'v.', '/əˈdɒpt/', 'cet', '四六级核心'),
+  w('affect', '影响；感动', 'v.', '/əˈfekt/', 'cet', '四六级核心'),
+  w('analyze', '分析', 'v.', '/ˈænəlaɪz/', 'cet', '四六级核心'),
+  w('annual', '每年的', 'adj.', '/ˈænjuəl/', 'cet', '四六级核心'),
+  w('approach', '接近；方法', 'v.', '/əˈprəʊtʃ/', 'cet', '四六级核心'),
+  w('arise', '出现；产生', 'v.', '/əˈraɪz/', 'cet', '四六级核心'),
+  w('assume', '假定；承担', 'v.', '/əˈsjuːm/', 'cet', '四六级核心'),
+  w('attach', '附着；依恋', 'v.', '/əˈtætʃ/', 'cet', '四六级核心'),
+  w('attempt', '尝试；企图', 'v.', '/əˈtempt/', 'cet', '四六级核心'),
+  w('attract', '吸引', 'v.', '/əˈtrækt/', 'cet', '四六级核心'),
+  w('available', '可用的', 'adj.', '/əˈveɪləbl/', 'cet', '四六级核心'),
+  w('balance', '平衡', 'n.', '/ˈbæləns/', 'cet', '四六级核心'),
+  w('benefit', '益处；获益', 'n.', '/ˈbenɪfɪt/', 'cet', '四六级核心'),
+  w('brief', '简短的', 'adj.', '/briːf/', 'cet', '四六级核心'),
+  w('capable', '有能力的', 'adj.', '/ˈkeɪpəbl/', 'cet', '四六级核心'),
+  w('capture', '捕获；夺取', 'v.', '/ˈkæptʃə/', 'cet', '四六级核心'),
+  w('category', '类别；范畴', 'n.', '/ˈkætəɡəri/', 'cet', '四六级核心'),
+  w('challenge', '挑战', 'n.', '/ˈtʃælɪndʒ/', 'cet', '四六级核心'),
+  w('claim', '声称；索赔', 'v.', '/kleɪm/', 'cet', '四六级核心'),
+  w('collapse', '倒塌；崩溃', 'v.', '/kəˈlæps/', 'cet', '四六级核心'),
+  w('combine', '结合；联合', 'v.', '/kəmˈbaɪn/', 'cet', '四六级核心'),
+  w('commit', '承诺；犯错', 'v.', '/kəˈmɪt/', 'cet', '四六级核心'),
+  w('complex', '复杂的', 'adj.', '/ˈkɒmpleks/', 'cet', '四六级核心'),
+  w('concern', '关心；涉及', 'n.', '/kənˈsɜːn/', 'cet', '四六级核心'),
+  w('confirm', '确认；证实', 'v.', '/kənˈfɜːm/', 'cet', '四六级核心'),
+  w('conflict', '冲突；矛盾', 'n.', '/ˈkɒnflɪkt/', 'cet', '四六级核心'),
+  w('consume', '消耗；消费', 'v.', '/kənˈsjuːm/', 'cet', '四六级核心'),
+  w('contain', '包含；容纳', 'v.', '/kənˈteɪn/', 'cet', '四六级核心'),
+  w('contrast', '对比；反差', 'n.', '/ˈkɒntrɑːst/', 'cet', '四六级核心'),
+  w('convince', '说服；使信服', 'v.', '/kənˈvɪns/', 'cet', '四六级核心'),
+  w('crucial', '至关重要的', 'adj.', '/ˈkruːʃl/', 'cet', '四六级核心'),
+  w('decline', '下降；婉拒', 'v.', '/dɪˈklaɪn/', 'cet', '四六级核心'),
+  w('define', '定义；界定', 'v.', '/dɪˈfaɪn/', 'cet', '四六级核心'),
+  w('demand', '要求；需求', 'n.', '/dɪˈmɑːnd/', 'cet', '四六级核心'),
+  w('derive', '源于；导出', 'v.', '/dɪˈraɪv/', 'cet', '四六级核心'),
+  w('deserve', '值得；应得', 'v.', '/dɪˈzɜːv/', 'cet', '四六级核心'),
+  w('detect', '探测；发觉', 'v.', '/dɪˈtekt/', 'cet', '四六级核心'),
+  w('distinct', '明显的；不同的', 'adj.', '/dɪˈstɪŋkt/', 'cet', '四六级核心'),
+  w('diverse', '多样的', 'adj.', '/daɪˈvɜːs/', 'cet', '四六级核心'),
+];
+
+const KAOYAN_WORDS: WordEntry[] = rawFull.kaoyan.map(([en, zh, pos, ipa, fullZh, tag]) => ({
+  en,
+  zh,
+  pos,
+  ipa,
+  fullZh,
+  tier: 'kaoyan',
+  tag,
+}));
+
+const IELTS_WORDS: WordEntry[] = rawFull.ielts.map(([en, zh, pos, ipa, fullZh, tag]) => ({
+  en,
+  zh,
+  pos,
+  ipa,
+  fullZh,
+  tier: 'ielts',
+  tag,
+}));
+
+export const VOCAB_BY_TIER: Record<TierId, WordEntry[]> = {
+  school: SCHOOL_WORDS,
+  cet: CET_WORDS,
+  kaoyan: KAOYAN_WORDS,
+  ielts: IELTS_WORDS,
+};
+
+export const KAOYAN_START_LEVEL = 11;
+export const KAOYAN_CORE_START_LEVEL = 261; // 2500 基础词之后进入 1856 必考词
+export const IELTS_START_LEVEL = 447;
+export const TOTAL_LEVELS = 809;
+
 export const TIERS: TierMeta[] = [
   {
     id: 'school',
     name: '中学浅溪',
     shortName: '中学',
-    subtitle: '初高中高频基础词',
+    subtitle: '初高中基础词 · 45词',
+    wordCount: SCHOOL_WORDS.length,
     startLevel: 1,
     endLevel: 5,
     color: 0x22c55e,
@@ -48,7 +193,8 @@ export const TIERS: TierMeta[] = [
     id: 'cet',
     name: '四六级长河',
     shortName: '四六级',
-    subtitle: '大学核心高频词',
+    subtitle: '大学核心词 · 45词',
+    wordCount: CET_WORDS.length,
     startLevel: 6,
     endLevel: 10,
     color: 0x38bdf8,
@@ -64,9 +210,10 @@ export const TIERS: TierMeta[] = [
     id: 'kaoyan',
     name: '考研激流',
     shortName: '考研',
-    subtitle: '考研重点易混词',
-    startLevel: 11,
-    endLevel: 15,
+    subtitle: '完整考研词库 · 4,356词（218课）',
+    wordCount: KAOYAN_WORDS.length,
+    startLevel: KAOYAN_START_LEVEL,
+    endLevel: IELTS_START_LEVEL - 1,
     color: 0xf59e0b,
     colorHex: '#f59e0b',
     padStyle: 'leaf',
@@ -80,9 +227,10 @@ export const TIERS: TierMeta[] = [
     id: 'ielts',
     name: '雅思深海',
     shortName: '雅思',
-    subtitle: '雅思高阶学术词',
-    startLevel: 16,
-    endLevel: 20,
+    subtitle: '雅思词汇真经 · 3,627词（182课）',
+    wordCount: IELTS_WORDS.length,
+    startLevel: IELTS_START_LEVEL,
+    endLevel: TOTAL_LEVELS,
     color: 0xc084fc,
     colorHex: '#c084fc',
     padStyle: 'plank',
@@ -101,8 +249,6 @@ export interface LevelConfig {
   options: 2 | 3;
   timeLimitSec: number;
 }
-
-export const TOTAL_LEVELS = 20;
 
 export function getLevelConfig(level: number): LevelConfig {
   const lv = Math.max(1, Math.min(TOTAL_LEVELS, level));
@@ -124,11 +270,11 @@ export function getLevelConfig(level: number): LevelConfig {
       timeLimitSec: 5.0,
     };
   }
-  if (lv <= 15) {
+  if (lv < IELTS_START_LEVEL) {
     return {
       level: lv,
       tier: 'kaoyan',
-      steps: 8,
+      steps: 10,
       options: 3,
       timeLimitSec: 4.5,
     };
@@ -136,213 +282,15 @@ export function getLevelConfig(level: number): LevelConfig {
   return {
     level: lv,
     tier: 'ielts',
-    steps: lv >= 19 ? 10 : 9,
+    steps: 10,
     options: 3,
-    timeLimitSec: 4.0,
+    timeLimitSec: 4.2,
   };
 }
 
 export function getTierMeta(tier: TierId): TierMeta {
   return TIERS.find((t) => t.id === tier) ?? TIERS[0];
 }
-
-const w = (
-  en: string,
-  zh: string,
-  pos: WordEntry['pos'],
-  ipa: string,
-  tier: TierId,
-): WordEntry => ({ en, zh, pos, ipa, tier });
-
-export const VOCAB: WordEntry[] = [
-  // ================= 中学浅溪 (45) =================
-  w('achieve', '实现；达到', 'v.', '/əˈtʃiːv/', 'school'),
-  w('active', '积极的', 'adj.', '/ˈæktɪv/', 'school'),
-  w('advice', '建议；忠告', 'n.', '/ədˈvaɪs/', 'school'),
-  w('afford', '负担得起', 'v.', '/əˈfɔːd/', 'school'),
-  w('agree', '同意；赞成', 'v.', '/əˈɡriː/', 'school'),
-  w('allow', '允许；准许', 'v.', '/əˈlaʊ/', 'school'),
-  w('ancient', '古老的', 'adj.', '/ˈeɪnʃənt/', 'school'),
-  w('appear', '出现；显得', 'v.', '/əˈpɪə/', 'school'),
-  w('avoid', '避免；避开', 'v.', '/əˈvɔɪd/', 'school'),
-  w('brave', '勇敢的', 'adj.', '/breɪv/', 'school'),
-  w('bridge', '桥梁', 'n.', '/brɪdʒ/', 'school'),
-  w('bright', '明亮的', 'adj.', '/braɪt/', 'school'),
-  w('cancel', '取消', 'v.', '/ˈkænsl/', 'school'),
-  w('chance', '机会；概率', 'n.', '/tʃɑːns/', 'school'),
-  w('choose', '选择', 'v.', '/tʃuːz/', 'school'),
-  w('clever', '聪明的', 'adj.', '/ˈklevə/', 'school'),
-  w('common', '常见的', 'adj.', '/ˈkɒmən/', 'school'),
-  w('compare', '比较；对比', 'v.', '/kəmˈpeə/', 'school'),
-  w('create', '创造；创作', 'v.', '/kriˈeɪt/', 'school'),
-  w('danger', '危险', 'n.', '/ˈdeɪndʒə/', 'school'),
-  w('decide', '决定', 'v.', '/dɪˈsaɪd/', 'school'),
-  w('depend', '取决于', 'v.', '/dɪˈpend/', 'school'),
-  w('develop', '发展；培养', 'v.', '/dɪˈveləp/', 'school'),
-  w('divide', '划分；分配', 'v.', '/dɪˈvaɪd/', 'school'),
-  w('effort', '努力；尽力', 'n.', '/ˈefət/', 'school'),
-  w('encourage', '鼓励', 'v.', '/ɪnˈkʌrɪdʒ/', 'school'),
-  w('energy', '能量；精力', 'n.', '/ˈenədʒi/', 'school'),
-  w('expect', '期待；预料', 'v.', '/ɪkˈspekt/', 'school'),
-  w('explain', '解释；说明', 'v.', '/ɪkˈspleɪn/', 'school'),
-  w('famous', '著名的', 'adj.', '/ˈfeɪməs/', 'school'),
-  w('forest', '森林', 'n.', '/ˈfɒrɪst/', 'school'),
-  w('forget', '忘记', 'v.', '/fəˈɡet/', 'school'),
-  w('habit', '习惯', 'n.', '/ˈhæbɪt/', 'school'),
-  w('honest', '诚实的', 'adj.', '/ˈɒnɪst/', 'school'),
-  w('improve', '改善；提高', 'v.', '/ɪmˈpruːv/', 'school'),
-  w('invent', '发明；创造', 'v.', '/ɪnˈvent/', 'school'),
-  w('journey', '旅程；旅行', 'n.', '/ˈdʒɜːni/', 'school'),
-  w('manage', '管理；设法', 'v.', '/ˈmænɪdʒ/', 'school'),
-  w('memory', '记忆；回忆', 'n.', '/ˈmeməri/', 'school'),
-  w('nature', '自然；天性', 'n.', '/ˈneɪtʃə/', 'school'),
-  w('patient', '耐心的', 'adj.', '/ˈpeɪʃnt/', 'school'),
-  w('protect', '保护', 'v.', '/prəˈtekt/', 'school'),
-  w('provide', '提供', 'v.', '/prəˈvaɪd/', 'school'),
-  w('remain', '保持；剩余', 'v.', '/rɪˈmeɪn/', 'school'),
-  w('silent', '安静的', 'adj.', '/ˈsaɪlənt/', 'school'),
-
-  // ================= 四六级长河 (45) =================
-  w('abandon', '放弃；抛弃', 'v.', '/əˈbændən/', 'cet'),
-  w('absorb', '吸收；吸引', 'v.', '/əbˈzɔːb/', 'cet'),
-  w('abundant', '丰富的', 'adj.', '/əˈbʌndənt/', 'cet'),
-  w('accurate', '准确的', 'adj.', '/ˈækjərət/', 'cet'),
-  w('adapt', '适应；改编', 'v.', '/əˈdæpt/', 'cet'),
-  w('adequate', '足够的', 'adj.', '/ˈædɪkwət/', 'cet'),
-  w('adopt', '采用；收养', 'v.', '/əˈdɒpt/', 'cet'),
-  w('affect', '影响；感动', 'v.', '/əˈfekt/', 'cet'),
-  w('analyze', '分析', 'v.', '/ˈænəlaɪz/', 'cet'),
-  w('annual', '每年的', 'adj.', '/ˈænjuəl/', 'cet'),
-  w('approach', '接近；方法', 'v.', '/əˈprəʊtʃ/', 'cet'),
-  w('arise', '出现；产生', 'v.', '/əˈraɪz/', 'cet'),
-  w('assume', '假定；承担', 'v.', '/əˈsjuːm/', 'cet'),
-  w('attach', '附着；依恋', 'v.', '/əˈtætʃ/', 'cet'),
-  w('attempt', '尝试；企图', 'v.', '/əˈtempt/', 'cet'),
-  w('attract', '吸引', 'v.', '/əˈtrækt/', 'cet'),
-  w('available', '可用的', 'adj.', '/əˈveɪləbl/', 'cet'),
-  w('balance', '平衡', 'n.', '/ˈbæləns/', 'cet'),
-  w('benefit', '益处；获益', 'n.', '/ˈbenɪfɪt/', 'cet'),
-  w('brief', '简短的', 'adj.', '/briːf/', 'cet'),
-  w('capable', '有能力的', 'adj.', '/ˈkeɪpəbl/', 'cet'),
-  w('capture', '捕获；夺取', 'v.', '/ˈkæptʃə/', 'cet'),
-  w('category', '类别；范畴', 'n.', '/ˈkætəɡəri/', 'cet'),
-  w('challenge', '挑战', 'n.', '/ˈtʃælɪndʒ/', 'cet'),
-  w('claim', '声称；索赔', 'v.', '/kleɪm/', 'cet'),
-  w('collapse', '倒塌；崩溃', 'v.', '/kəˈlæps/', 'cet'),
-  w('combine', '结合；联合', 'v.', '/kəmˈbaɪn/', 'cet'),
-  w('commit', '承诺；犯错', 'v.', '/kəˈmɪt/', 'cet'),
-  w('complex', '复杂的', 'adj.', '/ˈkɒmpleks/', 'cet'),
-  w('concern', '关心；涉及', 'n.', '/kənˈsɜːn/', 'cet'),
-  w('confirm', '确认；证实', 'v.', '/kənˈfɜːm/', 'cet'),
-  w('conflict', '冲突；矛盾', 'n.', '/ˈkɒnflɪkt/', 'cet'),
-  w('consume', '消耗；消费', 'v.', '/kənˈsjuːm/', 'cet'),
-  w('contain', '包含；容纳', 'v.', '/kənˈteɪn/', 'cet'),
-  w('contrast', '对比；反差', 'n.', '/ˈkɒntrɑːst/', 'cet'),
-  w('convince', '说服；使信服', 'v.', '/kənˈvɪns/', 'cet'),
-  w('crucial', '至关重要的', 'adj.', '/ˈkruːʃl/', 'cet'),
-  w('decline', '下降；婉拒', 'v.', '/dɪˈklaɪn/', 'cet'),
-  w('define', '定义；界定', 'v.', '/dɪˈfaɪn/', 'cet'),
-  w('demand', '要求；需求', 'n.', '/dɪˈmɑːnd/', 'cet'),
-  w('derive', '源于；导出', 'v.', '/dɪˈraɪv/', 'cet'),
-  w('deserve', '值得；应得', 'v.', '/dɪˈzɜːv/', 'cet'),
-  w('detect', '探测；发觉', 'v.', '/dɪˈtekt/', 'cet'),
-  w('distinct', '明显的；不同的', 'adj.', '/dɪˈstɪŋkt/', 'cet'),
-  w('diverse', '多样的', 'adj.', '/daɪˈvɜːs/', 'cet'),
-
-  // ================= 考研激流 (45) =================
-  w('abstract', '抽象的；摘要', 'adj.', '/ˈæbstrækt/', 'kaoyan'),
-  w('accelerate', '加速', 'v.', '/əkˈseləreɪt/', 'kaoyan'),
-  w('accessible', '易接近的', 'adj.', '/əkˈsesəbl/', 'kaoyan'),
-  w('accommodate', '容纳；适应', 'v.', '/əˈkɒmədeɪt/', 'kaoyan'),
-  w('acknowledge', '承认；致谢', 'v.', '/əkˈnɒlɪdʒ/', 'kaoyan'),
-  w('acquire', '获得；学到', 'v.', '/əˈkwaɪə/', 'kaoyan'),
-  w('advocate', '提倡；拥护', 'v.', '/ˈædvəkeɪt/', 'kaoyan'),
-  w('allocate', '分配；拨出', 'v.', '/ˈæləkeɪt/', 'kaoyan'),
-  w('ambiguous', '模棱两可的', 'adj.', '/æmˈbɪɡjuəs/', 'kaoyan'),
-  w('anticipate', '预期；预料', 'v.', '/ænˈtɪsɪpeɪt/', 'kaoyan'),
-  w('apparent', '明显的', 'adj.', '/əˈpærənt/', 'kaoyan'),
-  w('arbitrary', '武断的；任意的', 'adj.', '/ˈɑːbɪtrəri/', 'kaoyan'),
-  w('attribute', '归因于；属性', 'v.', '/əˈtrɪbjuːt/', 'kaoyan'),
-  w('authentic', '真实的；正宗的', 'adj.', '/ɔːˈθentɪk/', 'kaoyan'),
-  w('bias', '偏见；倾向', 'n.', '/ˈbaɪəs/', 'kaoyan'),
-  w('cease', '停止；终止', 'v.', '/siːs/', 'kaoyan'),
-  w('coherent', '连贯的', 'adj.', '/kəʊˈhɪərənt/', 'kaoyan'),
-  w('coincide', '巧合；一致', 'v.', '/ˌkəʊɪnˈsaɪd/', 'kaoyan'),
-  w('compel', '强迫；迫使', 'v.', '/kəmˈpel/', 'kaoyan'),
-  w('compensate', '补偿；弥补', 'v.', '/ˈkɒmpenseɪt/', 'kaoyan'),
-  w('competent', '胜任的', 'adj.', '/ˈkɒmpɪtənt/', 'kaoyan'),
-  w('compile', '汇编；编译', 'v.', '/kəmˈpaɪl/', 'kaoyan'),
-  w('complement', '补充；补足', 'v.', '/ˈkɒmplɪment/', 'kaoyan'),
-  w('compliment', '赞美；恭维', 'n.', '/ˈkɒmplɪmənt/', 'kaoyan'),
-  w('compromise', '妥协；折中', 'n.', '/ˈkɒmprəmaɪz/', 'kaoyan'),
-  w('conceal', '隐藏；隐瞒', 'v.', '/kənˈsiːl/', 'kaoyan'),
-  w('conceive', '构想；怀有', 'v.', '/kənˈsiːv/', 'kaoyan'),
-  w('condemn', '谴责；判刑', 'v.', '/kənˈdem/', 'kaoyan'),
-  w('conform', '遵守；符合', 'v.', '/kənˈfɔːm/', 'kaoyan'),
-  w('confront', '面对；对抗', 'v.', '/kənˈfrʌnt/', 'kaoyan'),
-  w('consensus', '共识；一致', 'n.', '/kənˈsensəs/', 'kaoyan'),
-  w('conserve', '保护；保存', 'v.', '/kənˈsɜːv/', 'kaoyan'),
-  w('consistent', '一致的；一贯的', 'adj.', '/kənˈsɪstənt/', 'kaoyan'),
-  w('constitute', '构成；组成', 'v.', '/ˈkɒnstɪtjuːt/', 'kaoyan'),
-  w('constrain', '约束；限制', 'v.', '/kənˈstreɪn/', 'kaoyan'),
-  w('contempt', '轻蔑；鄙视', 'n.', '/kənˈtempt/', 'kaoyan'),
-  w('contradict', '反驳；矛盾', 'v.', '/ˌkɒntrəˈdɪkt/', 'kaoyan'),
-  w('controversy', '争议；争论', 'n.', '/ˈkɒntrəvɜːsi/', 'kaoyan'),
-  w('converge', '汇聚；趋同', 'v.', '/kənˈvɜːdʒ/', 'kaoyan'),
-  w('correlate', '相关；关联', 'v.', '/ˈkɒrəleɪt/', 'kaoyan'),
-  w('credible', '可信的', 'adj.', '/ˈkredəbl/', 'kaoyan'),
-  w('deduce', '推断；演绎', 'v.', '/dɪˈdjuːs/', 'kaoyan'),
-  w('deficit', '赤字；逆差', 'n.', '/ˈdefɪsɪt/', 'kaoyan'),
-  w('deliberate', '故意的；深思的', 'adj.', '/dɪˈlɪbərət/', 'kaoyan'),
-  w('diminish', '减少；削弱', 'v.', '/dɪˈmɪnɪʃ/', 'kaoyan'),
-
-  // ================= 雅思深海 (45) =================
-  w('alleviate', '缓解；减轻', 'v.', '/əˈliːvieɪt/', 'ielts'),
-  w('ambivalent', '矛盾的', 'adj.', '/æmˈbɪvələnt/', 'ielts'),
-  w('ameliorate', '改善；改良', 'v.', '/əˈmiːliəreɪt/', 'ielts'),
-  w('anomaly', '异常；反常', 'n.', '/əˈnɒməli/', 'ielts'),
-  w('bolster', '支持；巩固', 'v.', '/ˈbəʊlstə/', 'ielts'),
-  w('candid', '坦率的', 'adj.', '/ˈkændɪd/', 'ielts'),
-  w('catalyst', '催化剂', 'n.', '/ˈkætəlɪst/', 'ielts'),
-  w('chronic', '慢性的；长期的', 'adj.', '/ˈkrɒnɪk/', 'ielts'),
-  w('cogent', '有说服力的', 'adj.', '/ˈkəʊdʒənt/', 'ielts'),
-  w('conjecture', '推测；猜测', 'n.', '/kənˈdʒektʃə/', 'ielts'),
-  w('contentious', '有争议的', 'adj.', '/kənˈtenʃəs/', 'ielts'),
-  w('corroborate', '证实；佐证', 'v.', '/kəˈrɒbəreɪt/', 'ielts'),
-  w('culminate', '达到顶点', 'v.', '/ˈkʌlmɪneɪt/', 'ielts'),
-  w('curtail', '缩减；削减', 'v.', '/kɜːˈteɪl/', 'ielts'),
-  w('dearth', '缺乏；稀缺', 'n.', '/dɜːθ/', 'ielts'),
-  w('detrimental', '有害的', 'adj.', '/ˌdetrɪˈmentl/', 'ielts'),
-  w('disseminate', '传播；散布', 'v.', '/dɪˈsemɪneɪt/', 'ielts'),
-  w('divergent', '分歧的', 'adj.', '/daɪˈvɜːdʒənt/', 'ielts'),
-  w('eclectic', '兼收并蓄的', 'adj.', '/ɪˈklektɪk/', 'ielts'),
-  w('eloquent', '雄辩的', 'adj.', '/ˈeləkwənt/', 'ielts'),
-  w('elusive', '难懂的；逃避的', 'adj.', '/ɪˈluːsɪv/', 'ielts'),
-  w('empirical', '实证的；经验的', 'adj.', '/ɪmˈpɪrɪkl/', 'ielts'),
-  w('ephemeral', '短暂的', 'adj.', '/ɪˈfemərəl/', 'ielts'),
-  w('eradicate', '根除；消灭', 'v.', '/ɪˈrædɪkeɪt/', 'ielts'),
-  w('exacerbate', '恶化；加剧', 'v.', '/ɪɡˈzæsəbeɪt/', 'ielts'),
-  w('feasible', '可行的', 'adj.', '/ˈfiːzəbl/', 'ielts'),
-  w('fluctuate', '波动；起伏', 'v.', '/ˈflʌktʃueɪt/', 'ielts'),
-  w('foster', '培养；促进', 'v.', '/ˈfɒstə/', 'ielts'),
-  w('futile', '徒劳的', 'adj.', '/ˈfjuːtaɪl/', 'ielts'),
-  w('hamper', '妨碍；阻碍', 'v.', '/ˈhæmpə/', 'ielts'),
-  w('imminent', '即将发生的', 'adj.', '/ˈɪmɪnənt/', 'ielts'),
-  w('impede', '阻碍；妨碍', 'v.', '/ɪmˈpiːd/', 'ielts'),
-  w('incentive', '激励；动机', 'n.', '/ɪnˈsentɪv/', 'ielts'),
-  w('induce', '诱发；引起', 'v.', '/ɪnˈdjuːs/', 'ielts'),
-  w('inherent', '固有的；内在的', 'adj.', '/ɪnˈherənt/', 'ielts'),
-  w('inhibit', '抑制；阻止', 'v.', '/ɪnˈhɪbɪt/', 'ielts'),
-  w('intricate', '错综复杂的', 'adj.', '/ˈɪntrɪkət/', 'ielts'),
-  w('lucrative', '有利可图的', 'adj.', '/ˈluːkrətɪv/', 'ielts'),
-  w('mitigate', '缓和；减轻', 'v.', '/ˈmɪtɪɡeɪt/', 'ielts'),
-  w('nuance', '细微差别', 'n.', '/ˈnjuːɑːns/', 'ielts'),
-  w('obsolete', '过时的；淘汰的', 'adj.', '/ˌɒbsəˈliːt/', 'ielts'),
-  w('paradox', '悖论；矛盾', 'n.', '/ˈpærədɒks/', 'ielts'),
-  w('pragmatic', '务实的', 'adj.', '/præɡˈmætɪk/', 'ielts'),
-  w('resilient', '有韧性的', 'adj.', '/rɪˈzɪliənt/', 'ielts'),
-  w('ubiquitous', '无处不在的', 'adj.', '/juːˈbɪkwɪtəs/', 'ielts'),
-];
 
 export interface StepQuestion {
   target: WordEntry;
@@ -365,36 +313,93 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-export function buildLevelPool(tier: TierId, count: number): WordEntry[] {
-  const tierWords = shuffle(VOCAB.filter((v) => v.tier === tier));
-  if (tierWords.length >= count) return tierWords.slice(0, count);
-  const rest = shuffle(VOCAB.filter((v) => v.tier !== tier));
-  return [...tierWords, ...rest].slice(0, count);
+/**
+ * 按关卡顺序稳定切片，保证 4,356 考研词 + 3,627 雅思词全部无遗漏进入关卡
+ */
+export function buildLevelPool(tier: TierId, count: number, level?: number): WordEntry[] {
+  const words = VOCAB_BY_TIER[tier];
+  const meta = getTierMeta(tier);
+  if (level === undefined) {
+    // 随机抽一词或随机取样
+    const out: WordEntry[] = [];
+    const seen = new Set<string>();
+    let guard = 0;
+    while (out.length < count && guard < count * 20) {
+      guard++;
+      const pick = words[Math.floor(Math.random() * words.length)];
+      if (!seen.has(pick.en)) {
+        seen.add(pick.en);
+        out.push(pick);
+      }
+    }
+    return out;
+  }
+
+  const indexInTier = Math.max(0, level - meta.startLevel);
+  const startOffset = (indexInTier * count) % words.length;
+  const slice: WordEntry[] = [];
+  for (let i = 0; i < count; i++) {
+    slice.push(words[(startOffset + i) % words.length]);
+  }
+  return shuffle(slice);
+}
+
+export function pickReplacementWord(tier: TierId, excludeEn: Set<string>): WordEntry {
+  const words = VOCAB_BY_TIER[tier];
+  for (let i = 0; i < 40; i++) {
+    const candidate = words[Math.floor(Math.random() * words.length)];
+    if (!excludeEn.has(candidate.en)) return candidate;
+  }
+  return words[Math.floor(Math.random() * words.length)];
 }
 
 /**
- * 为单步生成题目（支持随机双向模式 + 荷叶英文长度保护）
+ * O(1) 高效选干扰项：同词库优先同词性，绝不重复释义或拼写，且长单词(>10字母)不上荷叶
  */
 export function buildStepQuestion(target: WordEntry, optionCount: 2 | 3): StepQuestion {
-  const sameTier = VOCAB.filter((v) => v.en !== target.en && v.zh !== target.zh && v.tier === target.tier);
-  const samePos = sameTier.filter((v) => v.pos === target.pos);
-  const pool = shuffle(samePos.length >= optionCount - 1 ? samePos : sameTier);
-  const distractors = pool.slice(0, optionCount - 1);
+  const pool = VOCAB_BY_TIER[target.tier];
+  const distractors: WordEntry[] = [];
+  const usedEn = new Set<string>([target.en.toLowerCase()]);
+  const usedZh = new Set<string>([target.zh]);
+
+  // 先尝试 35 次随机挑选同词性词
+  for (let attempt = 0; attempt < 35 && distractors.length < optionCount - 1; attempt++) {
+    const cand = pool[Math.floor(Math.random() * pool.length)];
+    const enLow = cand.en.toLowerCase();
+    if (cand.pos === target.pos && !usedEn.has(enLow) && !usedZh.has(cand.zh)) {
+      usedEn.add(enLow);
+      usedZh.add(cand.zh);
+      distractors.push(cand);
+    }
+  }
+  // 补齐剩余干扰项（不限词性）
+  for (let attempt = 0; attempt < 80 && distractors.length < optionCount - 1; attempt++) {
+    const cand = pool[Math.floor(Math.random() * pool.length)];
+    const enLow = cand.en.toLowerCase();
+    if (!usedEn.has(enLow) && !usedZh.has(cand.zh)) {
+      usedEn.add(enLow);
+      usedZh.add(cand.zh);
+      distractors.push(cand);
+    }
+  }
 
   const allWords = shuffle([target, ...distractors]);
   const maxEnLen = Math.max(...allWords.map((item) => item.en.length));
 
-  // 随机双向：若荷叶需显示英文且有超过 10 字母的长词，自动切换为“底卡英→荷叶中”防溢出
+  // 随机双向；词过长或带空格词组自动走“底卡英→荷叶中”
   let mode: QuestionMode = Math.random() < 0.5 ? 'en2zh' : 'zh2en';
-  if (mode === 'zh2en' && maxEnLen > 10) {
+  if (mode === 'zh2en' && (maxEnLen > 10 || allWords.some((item) => item.en.includes(' ')))) {
     mode = 'en2zh';
   }
 
   return {
     target,
     mode,
-    promptText: mode === 'en2zh' ? target.en : target.zh,
-    promptSub: mode === 'en2zh' ? `${target.pos}  ${target.ipa}` : `${target.pos} · 选出对应英文单词`,
+    promptText: mode === 'en2zh' ? target.en : target.fullZh,
+    promptSub:
+      mode === 'en2zh'
+        ? `${target.pos}${target.ipa ? `  ${target.ipa}` : ''}`
+        : `${target.pos} · 选出对应英文单词`,
     options: allWords.map((item) => ({
       label: mode === 'en2zh' ? item.zh : item.en,
       isCorrect: item.en === target.en,

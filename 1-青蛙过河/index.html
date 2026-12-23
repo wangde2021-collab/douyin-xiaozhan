@@ -6,14 +6,14 @@
     <meta name="format-detection" content="telephone=no" />
     <link rel="icon" href="data:," />
     <title>青蛙过河背单词</title>
-    <style>
-      html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #092638; overflow: hidden;
-        touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-      #app { position: fixed; inset: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div id="stage">
+        <div id="phaser-mount"></div>
+        <div id="ui-overlay"></div>
+      </div>
+    </div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

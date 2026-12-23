@@ -1,3 +1,4 @@
+import './style.css';
 import Phaser from 'phaser';
 import { DESIGN_HEIGHT, DESIGN_WIDTH } from './config';
 import { platform } from './platform';
@@ -7,7 +8,7 @@ async function boot(): Promise<void> {
   await platform.init();
   new Phaser.Game({
     type: Phaser.AUTO,
-    parent: 'app',
+    parent: 'phaser-mount',
     backgroundColor: '#092638',
     scale: {
       mode: Phaser.Scale.FIT,
