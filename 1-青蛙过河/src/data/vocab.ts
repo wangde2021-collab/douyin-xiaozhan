@@ -20,6 +20,11 @@ export interface TierMeta {
   color: number;
   colorHex: string;
   padStyle: 'leaf' | 'plank';
+  waterTop: string;
+  waterMid: string;
+  waterBot: string;
+  bankGrass: number;
+  bankRim: number;
 }
 
 export const TIERS: TierMeta[] = [
@@ -33,6 +38,11 @@ export const TIERS: TierMeta[] = [
     color: 0x22c55e,
     colorHex: '#22c55e',
     padStyle: 'leaf',
+    waterTop: '#0d8a9e',
+    waterMid: '#15a7b4',
+    waterBot: '#095f75',
+    bankGrass: 0x22a648,
+    bankRim: 0x86efac,
   },
   {
     id: 'cet',
@@ -44,6 +54,11 @@ export const TIERS: TierMeta[] = [
     color: 0x38bdf8,
     colorHex: '#38bdf8',
     padStyle: 'plank',
+    waterTop: '#0e6d8a',
+    waterMid: '#16859b',
+    waterBot: '#0a4760',
+    bankGrass: 0x2b9348,
+    bankRim: 0x7dd3fc,
   },
   {
     id: 'kaoyan',
@@ -55,6 +70,11 @@ export const TIERS: TierMeta[] = [
     color: 0xf59e0b,
     colorHex: '#f59e0b',
     padStyle: 'leaf',
+    waterTop: '#165278',
+    waterMid: '#1b6d8f',
+    waterBot: '#0d3252',
+    bankGrass: 0x1e7a46,
+    bankRim: 0xfcd34d,
   },
   {
     id: 'ielts',
@@ -66,6 +86,11 @@ export const TIERS: TierMeta[] = [
     color: 0xc084fc,
     colorHex: '#c084fc',
     padStyle: 'plank',
+    waterTop: '#1c3b72',
+    waterMid: '#1f5388',
+    waterBot: '#0f2049',
+    bankGrass: 0x1b6b58,
+    bankRim: 0xd8b4fe,
   },
 ];
 
