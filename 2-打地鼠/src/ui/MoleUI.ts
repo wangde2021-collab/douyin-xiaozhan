@@ -75,6 +75,7 @@ export class MoleUI {
   private timeChip!: HTMLElement;
   private timeEl!: HTMLElement;
   private progressFill!: HTMLElement;
+  private feverBadge!: HTMLElement;
 
   private kickerEl!: HTMLElement;
   private unitBadgeEl!: HTMLElement;
@@ -88,6 +89,7 @@ export class MoleUI {
 
   private displayedScore = 0;
   private lastHearts = 3;
+  private wasFever = false;
 
   constructor(mount: HTMLElement, cb: MoleUICallbacks, initialMuted: boolean, initialBgmMuted: boolean) {
     this.root = mount;
@@ -144,17 +146,20 @@ export class MoleUI {
         </div>
       </div>
 
-      <!-- 进度条 -->
-      <div class="h-[1.5cqw] rounded-full bg-[#24304a]/10 overflow-hidden mb-[1.6cqw]">
-        <div id="m-progress" class="h-full rounded-full bg-gradient-to-r from-[#ffd08a] to-[#ff8a3d] transition-all duration-300" style="width: 0%"></div>
+      <!-- 进度条 + 狂热倍速指示 -->
+      <div class="flex items-center gap-[1.8cqw] mb-[1.5cqw]">
+        <div class="flex-1 h-[1.7cqw] rounded-full bg-[#24304a]/10 overflow-hidden">
+          <div id="m-progress" class="h-full rounded-full bg-gradient-to-r from-[#ffd08a] to-[#ff8a3d] transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <span id="m-fever-badge" class="shrink-0 px-[1.8cqw] py-[0.3cqw] rounded-full bg-white border border-[#24304a]/10 text-[2cqw] font-extrabold text-[#7c8599] whitespace-nowrap transition">🔥 3连击狂热</span>
       </div>
 
       <!-- 题目卡片（左侧橙色竖条 + 英文单词/音标/发音） -->
-      <div class="relative rounded-[3.6cqw] bg-white border-2 border-[#24304a]/10 shadow-[0_0.9cqw_0_rgba(36,48,74,0.07),0_2cqw_3.5cqw_rgba(36,48,74,0.05)] pl-[3.6cqw] pr-[2.8cqw] py-[2cqw] overflow-hidden mb-[1.8cqw]">
+      <div class="relative rounded-[3.6cqw] bg-white border-2 border-[#24304a]/10 shadow-[0_0.9cqw_0_rgba(36,48,74,0.07),0_2cqw_3.5cqw_rgba(36,48,74,0.05)] pl-[3.6cqw] pr-[2.8cqw] py-[1.8cqw] overflow-hidden mb-[1.6cqw]">
         <div class="absolute left-0 top-0 bottom-0 w-[1.2cqw] bg-gradient-to-b from-[#ffd08a] to-[#ff8a3d]"></div>
 
-        <div class="flex items-center justify-between gap-[1.5cqw] mb-[0.5cqw]">
-          <span id="m-kicker" class="text-[2.2cqw] font-black tracking-wide text-[#ff8a3d]">第 1 / 5 轮 · 看准再敲</span>
+        <div class="flex items-center justify-between gap-[1.5cqw] mb-[0.4cqw]">
+          <span id="m-kicker" class="text-[2.2cqw] font-black tracking-wide text-[#ff8a3d]">第 1 / 5 轮 · 看准快敲</span>
           <span id="m-unit-badge" class="text-[2.1cqw] font-bold text-[#7c8599] bg-[#fff4e2] px-[1.8cqw] py-[0.3cqw] rounded-full truncate max-w-[34cqw]">中学高频</span>
         </div>
 
@@ -172,11 +177,11 @@ export class MoleUI {
           </button>
         </div>
 
-        <div id="m-sub" class="text-[2.3cqw] font-bold text-[#7c8599] mt-[0.6cqw]">敲中即读英文发音 · 敲错扣一颗心</div>
+        <div id="m-sub" class="text-[2.2cqw] font-bold text-[#7c8599] mt-[0.5cqw]">👑 金地鼠双倍+2秒 · 💣 炸弹别敲 · 敲错扣心</div>
       </div>
 
       <!-- 草地打地鼠画布区 -->
-      <div class="relative flex-1 min-h-0 rounded-[4.6cqw] overflow-hidden border-2 border-[#24304a]/10 shadow-[0_2cqw_4.5cqw_rgba(36,48,74,0.16)] bg-[#7fd476]">
+      <div class="relative flex-1 min-h-0 rounded-[4.6cqw] overflow-hidden border-2 border-[#7d491c]/30 shadow-[0_2cqw_4.5cqw_rgba(36,48,74,0.2)] bg-[#884f1f]">
         <div id="m-canvas-host" class="w-full h-full"></div>
         <!-- 轻提示 Toast -->
         <div id="m-toast" class="pointer-events-none opacity-0 absolute left-1/2 top-[6%] -translate-x-1/2 px-[3.2cqw] py-[1cqw] rounded-full bg-[#24304a]/90 text-white text-[2.5cqw] font-bold shadow-md whitespace-nowrap"></div>
@@ -200,6 +205,7 @@ export class MoleUI {
     this.timeChip = wrap.querySelector('#m-time-chip')!;
     this.timeEl = wrap.querySelector('#m-time')!;
     this.progressFill = wrap.querySelector('#m-progress')!;
+    this.feverBadge = wrap.querySelector('#m-fever-badge')!;
     this.kickerEl = wrap.querySelector('#m-kicker')!;
     this.unitBadgeEl = wrap.querySelector('#m-unit-badge')!;
     this.promptPrefixEl = wrap.querySelector('#m-prefix')!;
@@ -236,6 +242,8 @@ export class MoleUI {
     score: number;
     combo: number;
     timeSec: number;
+    isFever?: boolean;
+    feverSec?: number;
   }): void {
     this.tierDot.style.backgroundColor = params.tier.colorHex;
     this.tierTitleEl.textContent = `打地鼠 · ${params.tier.shortName}第${params.level}关 ▾`;
@@ -245,14 +253,14 @@ export class MoleUI {
       const st = { v: this.displayedScore };
       gsap.to(st, {
         v: params.score,
-        duration: 0.3,
+        duration: 0.25,
         ease: 'power2.out',
         onUpdate: () => {
           this.scoreEl.textContent = `${Math.round(st.v)}`;
         },
       });
       this.displayedScore = params.score;
-      gsap.fromTo(this.scoreEl, { scale: 1.2 }, { scale: 1, duration: 0.22 });
+      gsap.fromTo(this.scoreEl, { scale: 1.24 }, { scale: 1, duration: 0.2 });
     } else {
       this.scoreEl.textContent = `${params.score}`;
     }
@@ -261,7 +269,7 @@ export class MoleUI {
     if (params.combo >= 2) {
       this.comboChip.className = 'h-[7.2cqw] px-[2.2cqw] rounded-[2.5cqw] bg-[#fff1d2] border-2 border-[#f1c25b] shadow-[0_0.6cqw_0_rgba(36,48,74,0.06)] inline-flex items-center gap-[0.8cqw] text-[2.2cqw] font-extrabold text-[#9b5b00]';
       this.comboEl.className = 'text-[3.4cqw] font-black text-[#d26a00]';
-      gsap.fromTo(this.comboChip, { scale: 1.1 }, { scale: 1, duration: 0.22 });
+      gsap.fromTo(this.comboChip, { scale: 1.12 }, { scale: 1, duration: 0.2 });
     } else {
       this.comboChip.className = 'h-[7.2cqw] px-[2.2cqw] rounded-[2.5cqw] bg-white border-2 border-[#24304a]/10 shadow-[0_0.6cqw_0_rgba(36,48,74,0.06)] inline-flex items-center gap-[0.8cqw] text-[2.2cqw] font-extrabold text-[#7c8599]';
       this.comboEl.className = 'text-[3.4cqw] font-black text-[#24304a]';
@@ -289,6 +297,23 @@ export class MoleUI {
 
     const pct = Math.min(100, Math.max(0, ((params.step - 1) / params.totalSteps) * 100));
     this.progressFill.style.width = `${pct}%`;
+
+    const isFever = Boolean(params.isFever);
+    if (isFever) {
+      const rem = Math.max(1, Math.ceil(params.feverSec ?? 0));
+      this.feverBadge.textContent = `🔥 FEVER ×2 (${rem}s)`;
+      this.feverBadge.className =
+        'shrink-0 px-[1.9cqw] py-[0.35cqw] rounded-full bg-gradient-to-r from-[#ff7a22] to-[#f59e0b] text-white text-[2cqw] font-black whitespace-nowrap shadow-sm';
+      if (!this.wasFever) {
+        gsap.fromTo(this.feverBadge, { scale: 0.85 }, { scale: 1.06, duration: 0.25, yoyo: true, repeat: 1 });
+      }
+    } else {
+      const prog = params.combo % 3;
+      this.feverBadge.textContent = prog > 0 ? `🔥 连击狂热 ${prog}/3` : '🔥 3连击狂热×2';
+      this.feverBadge.className =
+        'shrink-0 px-[1.8cqw] py-[0.3cqw] rounded-full bg-white border border-[#24304a]/10 text-[2cqw] font-extrabold text-[#7c8599] whitespace-nowrap transition';
+    }
+    this.wasFever = isFever;
   }
 
   public setPrompt(params: {
@@ -301,7 +326,7 @@ export class MoleUI {
     tierName: string;
   }): void {
     const isEn2Zh = params.mode === 'en2zh';
-    this.kickerEl.textContent = `第 ${params.step} / ${params.totalSteps} 轮 · ${params.tierName} · 看准再敲`;
+    this.kickerEl.textContent = `第 ${params.step} / ${params.totalSteps} 轮 · ${params.tierName} · 快准狠！`;
     this.unitBadgeEl.textContent = params.unitTag || params.tierName;
 
     this.promptPrefixEl.textContent = isEn2Zh ? '只敲：' : '只敲英文：';
@@ -312,14 +337,14 @@ export class MoleUI {
     this.promptIpaEl.textContent = isEn2Zh ? params.promptSub : '';
     this.speakBtn.style.display = isEn2Zh ? 'inline-flex' : 'none';
     this.promptSubEl.textContent = isEn2Zh
-      ? '敲中对应中文地鼠 · 立即播放英文读音'
-      : `${params.promptSub} · 敲错扣一颗心`;
-    this.promptSubEl.className = 'text-[2.3cqw] font-bold text-[#7c8599] mt-[0.6cqw]';
+      ? '👑 金鼠双倍+2秒 · 💣 炸弹别敲 · 敲中发英文语音'
+      : `${params.promptSub} · 👑 金鼠双倍 · 💣 炸弹别敲`;
+    this.promptSubEl.className = 'text-[2.2cqw] font-bold text-[#7c8599] mt-[0.5cqw]';
 
     gsap.fromTo(
       [this.promptTargetEl, this.promptIpaEl],
       { y: 6, opacity: 0 },
-      { y: 0, opacity: 1, duration: 0.22, ease: 'power2.out' },
+      { y: 0, opacity: 1, duration: 0.2, ease: 'power2.out' },
     );
   }
 

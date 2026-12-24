@@ -89,7 +89,7 @@ function syncBgmState(): void {
     return;
   }
   if (bgmTimer !== null) return;
-  bgmTimer = window.setInterval(tickBgm, 250);
+  bgmTimer = window.setInterval(tickBgm, 215);
 }
 
 function stopBgmLoop(): void {
@@ -223,14 +223,31 @@ export function playJump(): void {
   tone(340, 620, 75, 'sine', 0.07);
 }
 
-export function playWhack(): void {
-  tone(210, 95, 75, 'triangle', 0.14, 0);
-  tone(460, 290, 50, 'sine', 0.07, 0.02);
+export function playPopUp(): void {
+  tone(220, 540, 65, 'sine', 0.055, 0);
 }
 
-export function playCorrect(combo: number): void {
-  const step = Math.min(combo, 6) * 30;
-  tone(523 + step, 659 + step, 85, 'triangle', 0.07, 0);
+export function playWhack(): void {
+  tone(190, 62, 85, 'triangle', 0.17, 0);
+  tone(560, 160, 55, 'sine', 0.09, 0.01);
+}
+
+export function playCorrect(combo: number, fever = false): void {
+  const step = Math.min(combo, 8) * 35;
+  tone(523 + step, 698 + step, 85, 'triangle', 0.085, 0);
+  if (fever || combo >= 3) {
+    tone(784 + step, 1046 + step, 100, 'sine', 0.06, 0.04);
+  }
+}
+
+export function playFeverStart(): void {
+  const notes = [523, 659, 784, 1046, 1318];
+  notes.forEach((n, i) => tone(n, n * 1.04, 110, 'triangle', 0.1, i * 0.055));
+}
+
+export function playBombBoom(): void {
+  tone(135, 42, 260, 'sawtooth', 0.16, 0);
+  tone(95, 36, 240, 'triangle', 0.18, 0.02);
 }
 
 export function playWrong(): void {
