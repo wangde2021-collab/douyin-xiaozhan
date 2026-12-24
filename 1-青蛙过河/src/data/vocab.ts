@@ -1,16 +1,19 @@
 import fullData from './vocab-full.json';
+import idiomData from './idioms-full.json';
 
-export type TierId = 'school' | 'cet' | 'kaoyan' | 'ielts';
-export type QuestionMode = 'en2zh' | 'zh2en';
+export type TierId = 'school' | 'cet' | 'kaoyan' | 'ielts' | 'idioms';
+export type QuestionMode = 'en2zh' | 'zh2en' | 'idiomFill';
 
 export interface WordEntry {
   en: string;
-  zh: string; // 荷叶/木筏上显示的精简释义（<=8字）
-  fullZh: string; // 底部题板/错词本展示的完整核心释义
+  zh: string; // 荷叶/木筏选项上的中文提示或释义
+  fullZh: string; // 错题复盘用的中文内容
   pos: string;
   ipa: string;
   tier: TierId;
   tag?: string; // 单元/课时标签
+  characterCount?: number;
+  sourceUrl?: string;
 }
 
 export interface TierMeta {
@@ -32,7 +35,9 @@ export interface TierMeta {
 }
 
 type CompactRow = [string, string, string, string, string, string];
+type IdiomCompactRow = [string, number, number, string];
 const rawFull = fullData as { kaoyan: CompactRow[]; ielts: CompactRow[] };
+const rawIdioms = idiomData as IdiomCompactRow[];
 
 const w = (
   en: string,
@@ -158,18 +163,53 @@ const IELTS_WORDS: WordEntry[] = rawFull.ielts.map(([en, zh, pos, ipa, fullZh, t
   tier: 'ielts',
   tag,
 }));
+const IDIOM_WORDS: WordEntry[] = rawIdioms.map(([en, characterCount, pageId, tag]) => ({
+  en,
+  zh: en,
+  fullZh: `${characterCount}字成语 · Wiktionary #${pageId}`,
+  pos: '成语',
+  ipa: '',
+  tier: 'idioms',
+  tag,
+  characterCount,
+  sourceUrl: `https://en.wiktionary.org/?curid=${pageId}`,
+}));
+const IDIOM_WORD_SET = new Set(IDIOM_WORDS.map((word) => word.en));
+function isHanCharacter(char: string): boolean {
+  const codePoint = char.codePointAt(0) ?? 0;
+  return (
+    (codePoint >= 0x3400 && codePoint <= 0x4dbf) ||
+    (codePoint >= 0x4e00 && codePoint <= 0x9fff) ||
+    (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+    (codePoint >= 0x20000 && codePoint <= 0x323af)
+  );
+}
+
+const IDIOM_CHARS_BY_LENGTH = new Map<number, string[]>();
+for (const word of IDIOM_WORDS) {
+  const length = word.characterCount ?? Array.from(word.en).length;
+  const chars = IDIOM_CHARS_BY_LENGTH.get(length) ?? [];
+  chars.push(...Array.from(word.en).filter(isHanCharacter));
+  IDIOM_CHARS_BY_LENGTH.set(length, chars);
+}
+for (const [length, chars] of IDIOM_CHARS_BY_LENGTH) {
+  IDIOM_CHARS_BY_LENGTH.set(length, [...new Set(chars)]);
+}
 
 export const VOCAB_BY_TIER: Record<TierId, WordEntry[]> = {
   school: SCHOOL_WORDS,
   cet: CET_WORDS,
   kaoyan: KAOYAN_WORDS,
   ielts: IELTS_WORDS,
+  idioms: IDIOM_WORDS,
 };
 
 export const KAOYAN_START_LEVEL = 11;
 export const KAOYAN_CORE_START_LEVEL = 261; // 2500 基础词之后进入 1856 必考词
 export const IELTS_START_LEVEL = 447;
-export const TOTAL_LEVELS = 809;
+export const IDIOMS_START_LEVEL = 810;
+export const IDIOM_LEVEL_COUNT = Math.ceil(IDIOM_WORDS.length / 10);
+export const TOTAL_LEVELS = IDIOMS_START_LEVEL + IDIOM_LEVEL_COUNT - 1;
 
 export const TIERS: TierMeta[] = [
   {
@@ -230,7 +270,7 @@ export const TIERS: TierMeta[] = [
     subtitle: '雅思词汇真经 · 3,627词（182课）',
     wordCount: IELTS_WORDS.length,
     startLevel: IELTS_START_LEVEL,
-    endLevel: TOTAL_LEVELS,
+    endLevel: IDIOMS_START_LEVEL - 1,
     color: 0xc084fc,
     colorHex: '#c084fc',
     padStyle: 'plank',
@@ -239,6 +279,23 @@ export const TIERS: TierMeta[] = [
     waterBot: '#0f2049',
     bankGrass: 0x1b6b58,
     bankRim: 0xd8b4fe,
+  },
+  {
+    id: 'idioms',
+    name: '成语星河',
+    shortName: '成语',
+    subtitle: `Wiktionary成语词形 · ${IDIOM_WORDS.length.toLocaleString()} 条（填字练习）`,
+    wordCount: IDIOM_WORDS.length,
+    startLevel: IDIOMS_START_LEVEL,
+    endLevel: TOTAL_LEVELS,
+    color: 0x34d399,
+    colorHex: '#34d399',
+    padStyle: 'leaf',
+    waterTop: '#123c63',
+    waterMid: '#176d82',
+    waterBot: '#0d3b55',
+    bankGrass: 0x15734e,
+    bankRim: 0x6ee7b7,
   },
 ];
 
@@ -279,12 +336,25 @@ export function getLevelConfig(level: number): LevelConfig {
       timeLimitSec: 4.5,
     };
   }
+  if (lv < IDIOMS_START_LEVEL) {
+    return {
+      level: lv,
+      tier: 'ielts',
+      steps: 10,
+      options: 3,
+      timeLimitSec: 4.2,
+    };
+  }
+  const idiomProgress = lv - IDIOMS_START_LEVEL;
+  const idiomWordOffset = idiomProgress * 10;
+  const easyBandEnd = Math.ceil(IDIOM_WORDS.length / 30);
+  const middleBandEnd = Math.ceil((IDIOM_WORDS.length * 2) / 30);
   return {
     level: lv,
-    tier: 'ielts',
-    steps: 10,
+    tier: 'idioms',
+    steps: Math.min(10, IDIOM_WORDS.length - idiomWordOffset),
     options: 3,
-    timeLimitSec: 4.2,
+    timeLimitSec: idiomProgress < easyBandEnd ? 5.0 : idiomProgress < middleBandEnd ? 4.5 : 4.0,
   };
 }
 
@@ -314,7 +384,7 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 /**
- * 按关卡顺序稳定切片，保证 4,356 考研词 + 3,627 雅思词全部无遗漏进入关卡
+ * 按关卡顺序稳定切片；考研/雅思沿用课程顺序，成语由入门到挑战
  */
 export function buildLevelPool(tier: TierId, count: number, level?: number): WordEntry[] {
   const words = VOCAB_BY_TIER[tier];
@@ -336,6 +406,10 @@ export function buildLevelPool(tier: TierId, count: number, level?: number): Wor
   }
 
   const indexInTier = Math.max(0, level - meta.startLevel);
+  if (tier === 'idioms') {
+    const start = indexInTier * 10;
+    return shuffle(words.slice(start, start + count));
+  }
   const startOffset = (indexInTier * count) % words.length;
   const slice: WordEntry[] = [];
   for (let i = 0; i < count; i++) {
@@ -358,6 +432,52 @@ export function pickReplacementWord(tier: TierId, excludeEn: Set<string>): WordE
  */
 export function buildStepQuestion(target: WordEntry, optionCount: 2 | 3): StepQuestion {
   const pool = VOCAB_BY_TIER[target.tier];
+  if (target.tier === 'idioms') {
+    const chars = Array.from(target.en);
+    const possibleChars = IDIOM_CHARS_BY_LENGTH.get(target.characterCount ?? chars.length) ?? [];
+    let missingIndex = -1;
+    let answer = '';
+    let masked: string[] = [];
+    let distractors: string[] = [];
+    const missingIndexes = shuffle(
+      chars.map((char, index) => (isHanCharacter(char) ? index : -1)).filter((index) => index >= 0),
+    );
+
+    for (const index of missingIndexes) {
+      const candidateAnswer = chars[index];
+      const candidateMasked = [...chars];
+      candidateMasked[index] = '＿';
+      const candidateDistractors = shuffle(possibleChars)
+        .filter((char) => {
+          if (char === candidateAnswer) return false;
+          const completed = [...candidateMasked];
+          completed[index] = char;
+          return !IDIOM_WORD_SET.has(completed.join(''));
+        })
+        .slice(0, optionCount - 1);
+      if (candidateDistractors.length < optionCount - 1) continue;
+      missingIndex = index;
+      answer = candidateAnswer;
+      masked = candidateMasked;
+      distractors = candidateDistractors;
+      break;
+    }
+
+    if (missingIndex < 0) {
+      throw new Error(`Not enough unique idiom fill options for ${target.en}`);
+    }
+    const stem = masked.join('');
+    return {
+      target,
+      mode: 'idiomFill',
+      promptText: stem,
+      promptSub: `${target.characterCount ?? chars.length} 字成语 · 选择缺字`,
+      options: shuffle([
+        { label: answer, isCorrect: true, word: target },
+        ...distractors.map((char) => ({ label: char, isCorrect: false, word: target })),
+      ]),
+    };
+  }
   const distractors: WordEntry[] = [];
   const usedEn = new Set<string>([target.en.toLowerCase()]);
   const usedZh = new Set<string>([target.zh]);
@@ -386,7 +506,7 @@ export function buildStepQuestion(target: WordEntry, optionCount: 2 | 3): StepQu
   const allWords = shuffle([target, ...distractors]);
   const maxEnLen = Math.max(...allWords.map((item) => item.en.length));
 
-  // 随机双向；词过长或带空格词组自动走“底卡英→荷叶中”
+  // 英语题随机双向
   let mode: QuestionMode = Math.random() < 0.5 ? 'en2zh' : 'zh2en';
   if (mode === 'zh2en' && (maxEnLen > 10 || allWords.some((item) => item.en.includes(' ')))) {
     mode = 'en2zh';
@@ -395,13 +515,12 @@ export function buildStepQuestion(target: WordEntry, optionCount: 2 | 3): StepQu
   return {
     target,
     mode,
-    promptText: mode === 'en2zh' ? target.en : target.fullZh,
-    promptSub:
-      mode === 'en2zh'
-        ? `${target.pos}${target.ipa ? `  ${target.ipa}` : ''}`
-        : `${target.pos} · 选出对应英文单词`,
+    promptText: mode === 'zh2en' ? target.fullZh : target.en,
+    promptSub: mode === 'en2zh'
+      ? `${target.pos}${target.ipa ? `  ${target.ipa}` : ''}`
+      : `${target.pos} · 选出对应英文单词`,
     options: allWords.map((item) => ({
-      label: mode === 'en2zh' ? item.zh : item.en,
+      label: mode === 'zh2en' ? item.en : item.zh,
       isCorrect: item.en === target.en,
       word: item,
     })),

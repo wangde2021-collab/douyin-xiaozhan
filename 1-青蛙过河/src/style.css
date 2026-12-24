@@ -1,18 +1,35 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
-  background: #04131d;
+  min-height: 100%;
+  background: radial-gradient(ellipse at 50% 18%, #15506a 0%, #071e31 47%, #03111b 100%);
   overflow: hidden;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  overscroll-behavior: none;
+}
+
+button {
+  font: inherit;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 #app {
@@ -22,6 +39,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  isolation: isolate;
 }
 
 #stage {
@@ -30,7 +48,16 @@ body {
   height: min(100vh, calc(100vw * 16 / 9));
   container-type: size;
   overflow: hidden;
-  background: #092638;
+  isolation: isolate;
+  background: linear-gradient(180deg, #164761 0%, #0a3045 48%, #061e32 100%);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(174, 236, 255, 0.08);
+}
+
+@media (min-width: 520px) and (min-height: 720px) {
+  #stage {
+    border: 1px solid rgba(186, 230, 253, 0.16);
+    border-radius: 24px;
+  }
 }
 
 #phaser-mount {
@@ -56,14 +83,153 @@ body {
   pointer-events: auto;
 }
 
-/* 滚动条美化（错词列表） */
-.nice-scroll::-webkit-scrollbar {
+.game-hud {
+  background: linear-gradient(135deg, rgba(4, 25, 42, 0.88), rgba(6, 46, 63, 0.82));
+  border-color: rgba(125, 211, 252, 0.34);
+  box-shadow: 0 10px 30px rgba(2, 15, 28, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+}
+
+.game-tier-button,
+#ov-mute-btn,
+#ov-bgm-btn {
+  min-height: 38px;
+  transition: transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.game-tier-button:active,
+#ov-mute-btn:active,
+#ov-bgm-btn:active,
+.game-modal-card button:active,
+.game-result-card button:active {
+  transform: scale(0.97);
+}
+
+.game-goal-pill {
+  border-color: rgba(253, 230, 138, 0.72);
+  background: linear-gradient(180deg, rgba(151, 87, 30, 0.96), rgba(91, 46, 20, 0.98));
+  box-shadow: 0 8px 0 #451a03, 0 14px 26px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.game-timer {
+  box-shadow: 0 5px 22px rgba(1, 19, 33, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.game-question-shell {
+  background: linear-gradient(145deg, #e4a143, #8f4b1d 70%, #653313);
+  box-shadow: 0 9px 0 #5c2808, 0 20px 38px rgba(0, 0, 0, 0.36);
+}
+
+.game-question-card {
+  background: radial-gradient(ellipse at 50% 0%, #fffefa, #fff7e6 76%, #f6e7c7);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -3px 12px rgba(145, 96, 32, 0.08);
+}
+
+.game-modal-backdrop,
+.game-result-backdrop {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.game-modal-card,
+.game-result-card {
+  max-height: 94cqh;
+  overflow: hidden;
+  flex: 0 1 auto;
+}
+
+.game-modal-panel,
+.game-result-panel {
+  max-height: calc(94cqh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.42) transparent;
+}
+
+.game-modal-panel {
+  background: linear-gradient(180deg, #fffdf6, #fff8e9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.game-result-panel {
+  background: linear-gradient(180deg, #fffefa, #fff8e9);
+}
+
+.game-tier-card {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 5px 14px rgba(31, 41, 55, 0.08);
+}
+
+.game-tier-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: linear-gradient(180deg, #67e8f9, #10b981);
+  opacity: 0.72;
+}
+
+.game-tier-card button,
+#ov-modal-close,
+#ov-res-primary,
+#ov-res-share,
+#ov-res-tier {
+  min-height: 42px;
+  touch-action: manipulation;
+}
+
+#ov-modal-close {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 6px 0 #1e293b, 0 12px 22px rgba(30, 41, 59, 0.18);
+}
+
+#ov-res-primary {
+  box-shadow: 0 7px 0 rgba(15, 23, 42, 0.22);
+}
+
+.review-entry {
+  align-items: flex-start;
+}
+
+.nice-scroll::-webkit-scrollbar,
+.game-modal-panel::-webkit-scrollbar,
+.game-result-panel::-webkit-scrollbar {
   width: 5px;
 }
-.nice-scroll::-webkit-scrollbar-track {
+
+.nice-scroll::-webkit-scrollbar-track,
+.game-modal-panel::-webkit-scrollbar-track,
+.game-result-panel::-webkit-scrollbar-track {
   background: transparent;
 }
-.nice-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.45);
+
+.nice-scroll::-webkit-scrollbar-thumb,
+.game-modal-panel::-webkit-scrollbar-thumb,
+.game-result-panel::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.4);
   border-radius: 9999px;
+}
+
+@media (max-height: 650px) {
+  .game-modal-panel,
+  .game-result-panel {
+    max-height: 96cqh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

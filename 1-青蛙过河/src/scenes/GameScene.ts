@@ -25,6 +25,7 @@ import {
   buildStepQuestion,
   getLevelConfig,
   getTierMeta,
+  IDIOMS_START_LEVEL,
   pickReplacementWord,
   TIERS,
   TOTAL_LEVELS,
@@ -64,6 +65,7 @@ const TIER_DRIFT_SPEED: Record<TierId, number> = {
   cet: 66,
   kaoyan: 84,
   ielts: 100,
+  idioms: 72,
 };
 
 export class GameScene extends Phaser.Scene {
@@ -89,6 +91,7 @@ export class GameScene extends Phaser.Scene {
     cet: 6,
     kaoyan: 11,
     ielts: 447,
+    idioms: IDIOMS_START_LEVEL,
   };
 
   // 单步限时与荷叶漂流状态
@@ -132,7 +135,8 @@ export class GameScene extends Phaser.Scene {
     setBgmMuted(savedBgmMuted);
     const savedLevel = platform.getItem('last_level', 1);
     this.score = platform.getItem('best_score_session', 0);
-    this.tierProgress = platform.getItem('tier_progress', this.tierProgress);
+    const savedTierProgress = platform.getItem('tier_progress', {} as Partial<Record<TierId, number>>);
+    this.tierProgress = { ...this.tierProgress, ...savedTierProgress };
     this.currentLevel = Math.max(1, Math.min(TOTAL_LEVELS, savedLevel));
 
     this.buildScenicEnvironment();
@@ -183,18 +187,18 @@ export class GameScene extends Phaser.Scene {
         },
         onSpeakCurrent: () => {
           unlockAudio();
-          if (this.state === 'PLAYING' && this.activeQuestion?.mode === 'en2zh') {
+          if (this.state === 'PLAYING' && this.levelCfg.tier !== 'idioms' && this.activeQuestion?.mode === 'en2zh') {
             speakWord(this.activeQuestion.target.en);
           }
         },
         onSpeakWord: (en) => {
           unlockAudio();
-          speakWord(en);
+          if (this.levelCfg.tier !== 'idioms') speakWord(en);
         },
         onShare: async () => {
           const tierMeta = getTierMeta(this.levelCfg.tier);
           const res = await platform.share({
-            title: `青蛙过河背单词 · 第${this.currentLevel}关(${tierMeta.shortName})`,
+            title: `青蛙过河 · 第${this.currentLevel}关(${tierMeta.shortName})`,
             text: `我在抖音小站《青蛙过河》闯到第 ${this.currentLevel} 关，拿到 ${this.score} 分，最高连击 x${this.maxCombo}！`,
           });
           return { ok: res.ok };
@@ -228,6 +232,8 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.startLevel(this.currentLevel, false);
+    this.state = 'PAUSED_MODAL';
+    this.overlay.openTierModal(this.levelCfg.tier, this.tierProgress, true);
   }
 
   update(time: number, delta: number): void {
@@ -787,7 +793,7 @@ export class GameScene extends Phaser.Scene {
     platform.setItem('best_score_session', Math.max(platform.getItem('best_score_session', 0), this.score));
     this.syncHud();
 
-    speakWord(this.activeQuestion.target.en);
+    if (this.levelCfg.tier !== 'idioms') speakWord(this.activeQuestion.target.en);
     playJump();
     playCorrect(this.combo);
     platform.vibrate(18);
@@ -956,7 +962,10 @@ export class GameScene extends Phaser.Scene {
     });
 
     const w = this.activeQuestion.target;
-    this.overlay.setFeedback(`记一下：${w.en} = ${w.fullZh}`, 'error');
+    const answerReview = w.tier === 'idioms'
+      ? `${w.en} · ${w.characterCount ?? Array.from(w.en).length} 字成语`
+      : `${w.en} = ${w.fullZh}`;
+    this.overlay.setFeedback(`记一下：${answerReview}`, 'error');
 
     if (this.hearts <= 0) {
       this.state = 'ANIMATING';
@@ -984,7 +993,10 @@ export class GameScene extends Phaser.Scene {
     const w = this.activeQuestion.target;
     const padWord = getTierMeta(this.levelCfg.tier).padStyle === 'leaf' ? '荷叶' : '木筏';
     const reason = hitEdge ? `${padWord}碰边落水！` : '超时落水！';
-    this.overlay.setFeedback(`${reason} 正解：${w.en} = ${w.fullZh}`, 'error');
+    const answerReview = w.tier === 'idioms'
+      ? `${w.en}（${w.characterCount ?? Array.from(w.en).length} 字成语）`
+      : `${w.en} = ${w.fullZh}`;
+    this.overlay.setFeedback(`${reason} 正解：${answerReview}`, 'error');
 
     if (this.currentPad) {
       this.tweens.add({
@@ -1033,8 +1045,10 @@ export class GameScene extends Phaser.Scene {
           this.currentPadRipple.setPosition(SAFE.centerX, FROG_PAD_Y + 4).setAlpha(0.4);
         }
         this.frog.setPosition(SAFE.centerX, this.frogBaseY);
-        const exclude = new Set(this.levelWords.map((x) => x.en));
-        this.levelWords[this.stepIndex] = pickReplacementWord(this.levelCfg.tier, exclude);
+        if (this.levelCfg.tier !== 'idioms') {
+          const exclude = new Set(this.levelWords.map((x) => x.en));
+          this.levelWords[this.stepIndex] = pickReplacementWord(this.levelCfg.tier, exclude);
+        }
         this.renderStep();
       }
     });

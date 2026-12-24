@@ -2,6 +2,7 @@ import gsap from 'gsap';
 import confetti from 'canvas-confetti';
 import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light';
 import {
+  IDIOMS_START_LEVEL,
   IELTS_START_LEVEL,
   KAOYAN_CORE_START_LEVEL,
   TIERS,
@@ -111,8 +112,8 @@ export class GameOverlay {
     shell.innerHTML = `
       <!-- 顶部 HUD + 对岸木牌 -->
       <div class="pt-[5.2%] px-[4.4%] pr-[6%] space-y-[1.2cqw]">
-        <div class="ui-interactive flex items-center justify-between gap-[1.8cqw] px-[2.4cqw] py-[1.6cqw] rounded-[3.4cqw] bg-[#041e2b]/78 backdrop-blur-md border border-cyan-300/35 shadow-lg">
-          <button id="ov-tier-btn" class="flex items-center gap-[1.4cqw] px-[2.4cqw] py-[1.3cqw] rounded-[2.4cqw] bg-[#0c364b] hover:bg-[#114661] active:scale-95 transition border border-sky-400/55 shadow-inner cursor-pointer">
+        <div class="ui-interactive game-hud flex items-center justify-between gap-[1.8cqw] px-[2.4cqw] py-[1.6cqw] rounded-[3.4cqw] bg-[#041e2b]/78 backdrop-blur-md border border-cyan-300/35 shadow-lg">
+          <button id="ov-tier-btn" class="game-tier-button flex items-center gap-[1.4cqw] px-[2.4cqw] py-[1.3cqw] rounded-[2.4cqw] bg-[#0c364b] hover:bg-[#114661] active:scale-95 transition border border-sky-400/55 shadow-inner cursor-pointer">
             <span id="ov-tier-dot" class="w-[2cqw] h-[2cqw] rounded-full bg-emerald-400 shrink-0 shadow-[0_0_8px_currentColor]"></span>
             <span id="ov-tier-text" class="text-[3cqw] font-bold text-slate-50 whitespace-nowrap">中学·第1关 ▾</span>
           </button>
@@ -138,7 +139,7 @@ export class GameOverlay {
 
         <!-- 顶部对岸木牌 -->
         <div class="flex justify-center">
-          <div class="px-[4.4cqw] py-[1cqw] rounded-full bg-gradient-to-b from-amber-700 to-amber-900 border-2 border-amber-300/75 shadow-[0_0.6cqw_0_#451a03,0_1.2cqw_2cqw_rgba(0,0,0,0.35)]">
+          <div class="game-goal-pill px-[4.4cqw] py-[1cqw] rounded-full bg-gradient-to-b from-amber-700 to-amber-900 border-2 border-amber-300/75 shadow-[0_0.6cqw_0_#451a03,0_1.2cqw_2cqw_rgba(0,0,0,0.35)]">
             <span id="ov-goal-text" class="text-[2.8cqw] font-bold text-amber-100 tracking-wide">中学浅溪 · 距对岸还剩 5 步</span>
           </div>
         </div>
@@ -147,7 +148,7 @@ export class GameOverlay {
       <!-- 底部木框羊皮纸题板（避开最底部抖音文案区） -->
       <div class="px-[4.6%] pr-[6%] pb-[10.8%]">
         <!-- 能量计时条 -->
-        <div class="relative h-[4.6cqw] rounded-full bg-[#051c29]/88 border-2 border-sky-300/45 overflow-hidden shadow-md mb-[1.6cqw]">
+        <div class="game-timer relative h-[4.6cqw] rounded-full bg-[#051c29]/88 border-2 border-sky-300/45 overflow-hidden shadow-md mb-[1.6cqw]">
           <div id="ov-timer-fill" class="h-full rounded-full bg-emerald-500 transition-[background-color] duration-200 relative" style="width: 100%">
             <div class="absolute inset-x-[2%] top-[14%] h-[28%] rounded-full bg-white/30"></div>
           </div>
@@ -157,8 +158,8 @@ export class GameOverlay {
         </div>
 
         <!-- 木框羊皮纸卡 -->
-        <div class="ui-interactive rounded-[4.2cqw] bg-gradient-to-b from-amber-600 to-amber-900 p-[1.2cqw] shadow-[0_1.3cqw_0_#5c2808,0_2.2cqw_4cqw_rgba(0,0,0,0.45)]">
-          <div class="relative rounded-[3.2cqw] bg-gradient-to-b from-[#fffdf7] to-[#fef6e2] border border-amber-200 px-[3.2cqw] py-[2.4cqw]">
+        <div class="ui-interactive game-question-shell rounded-[4.2cqw] bg-gradient-to-b from-amber-600 to-amber-900 p-[1.2cqw] shadow-[0_1.3cqw_0_#5c2808,0_2.2cqw_4cqw_rgba(0,0,0,0.45)]">
+          <div class="game-question-card relative rounded-[3.2cqw] bg-gradient-to-b from-[#fffdf7] to-[#fef6e2] border border-amber-200 px-[3.2cqw] py-[2.4cqw]">
             <!-- 四角铜铆钉 -->
             <span class="absolute left-[1.8cqw] top-[1.8cqw] w-[1.2cqw] h-[1.2cqw] rounded-full bg-amber-400"></span>
             <span class="absolute right-[1.8cqw] top-[1.8cqw] w-[1.2cqw] h-[1.2cqw] rounded-full bg-amber-400"></span>
@@ -310,9 +311,12 @@ export class GameOverlay {
     combo: number;
   }): void {
     const isEn2Zh = params.mode === 'en2zh';
-    this.modeBadgeEl.textContent = isEn2Zh ? '看英文 · 选中文' : '看中文 · 选英文';
+    const isIdiom = params.mode === 'idiomFill';
+    this.modeBadgeEl.textContent = isIdiom
+      ? '成语补字 · 选缺字'
+      : isEn2Zh ? '看英文 · 选中文' : '看中文 · 选英文';
     this.modeBadgeEl.className = `px-[2.2cqw] py-[0.6cqw] rounded-[1.5cqw] text-white text-[2.6cqw] font-bold shadow-sm ${
-      isEn2Zh ? 'bg-sky-600' : 'bg-amber-600'
+      isIdiom ? 'bg-emerald-600' : isEn2Zh ? 'bg-sky-600' : 'bg-amber-600'
     }`;
     this.unitTagEl.textContent = params.unitTag || '';
     this.cardStepEl.textContent = `第 ${params.step} / ${params.totalSteps} 步`;
@@ -325,11 +329,13 @@ export class GameOverlay {
         : len > 9
           ? 'text-[6.4cqw]'
           : 'text-[7.8cqw]'
-      : len > 14
-        ? 'text-[4.6cqw]'
-        : len > 8
-          ? 'text-[5.6cqw]'
-          : 'text-[6.6cqw]';
+      : isIdiom
+        ? len > 10 ? 'text-[5.2cqw]' : 'text-[6.6cqw]'
+        : len > 14
+          ? 'text-[4.6cqw]'
+          : len > 8
+            ? 'text-[5.6cqw]'
+            : 'text-[6.6cqw]';
     this.promptWordEl.className = `${sizeClass} leading-[1.15] font-extrabold text-slate-900 tracking-tight break-words max-w-full px-[1cqw]`;
     this.promptWordEl.textContent = params.promptText;
     this.promptSubEl.textContent = params.promptSub;
@@ -345,7 +351,9 @@ export class GameOverlay {
     this.setFeedback(
       params.combo >= 2
         ? `🔥 连击 x${params.combo} 加成中！小心${params.padWord}漂到岸边`
-        : `跳中${params.padWord}即读发音 · 小心${params.padWord}漂到岸边`,
+        : isIdiom
+          ? `观察成语词形，选出缺字 · 小心${params.padWord}漂到岸边`
+          : `跳中${params.padWord}即读发音 · 小心${params.padWord}漂到岸边`,
       'normal',
     );
   }
@@ -375,7 +383,7 @@ export class GameOverlay {
     this.modalWrap.innerHTML = '';
   }
 
-  public openTierModal(currentTier: TierId, progress: Record<TierId, number>): void {
+  public openTierModal(currentTier: TierId, progress: Record<TierId, number>, isIntro = false): void {
     this.destroyLottie();
     this.modalWrap.classList.remove('hidden');
 
@@ -400,10 +408,19 @@ export class GameOverlay {
             <button data-lv="${IELTS_START_LEVEL}" class="tier-lv-btn px-[2cqw] py-[0.8cqw] rounded-[1.4cqw] bg-purple-600 hover:bg-purple-500 text-white text-[2.3cqw] font-bold cursor-pointer active:scale-95 transition">第1课(447关)</button>
             <button data-rand="ielts" class="tier-rand-btn px-[2cqw] py-[0.8cqw] rounded-[1.4cqw] bg-slate-700 hover:bg-slate-600 text-white text-[2.3cqw] font-bold cursor-pointer active:scale-95 transition">随机抽1关</button>
           </div>`;
+      } else if (tier.id === 'idioms') {
+        const bandLevels = Math.ceil(totalLv / 3);
+        quickButtons = `
+          <div class="mt-[1.6cqw] flex flex-wrap gap-[1.4cqw]">
+            <button data-lv="${IDIOMS_START_LEVEL}" class="tier-lv-btn px-[2cqw] py-[0.8cqw] rounded-[1.4cqw] bg-emerald-600 hover:bg-emerald-500 text-white text-[2.3cqw] font-bold cursor-pointer active:scale-95 transition">入门 · 较短词形</button>
+            <button data-lv="${IDIOMS_START_LEVEL + bandLevels}" class="tier-lv-btn px-[2cqw] py-[0.8cqw] rounded-[1.4cqw] bg-teal-600 hover:bg-teal-500 text-white text-[2.3cqw] font-bold cursor-pointer active:scale-95 transition">进阶</button>
+            <button data-lv="${IDIOMS_START_LEVEL + bandLevels * 2}" class="tier-lv-btn px-[2cqw] py-[0.8cqw] rounded-[1.4cqw] bg-cyan-700 hover:bg-cyan-600 text-white text-[2.3cqw] font-bold cursor-pointer active:scale-95 transition">挑战</button>
+            <button data-rand="idioms" class="tier-rand-btn px-[2cqw] py-[0.8cqw] rounded-[1.4cqw] bg-slate-700 hover:bg-slate-600 text-white text-[2.3cqw] font-bold cursor-pointer active:scale-95 transition">随机抽1关</button>
+          </div>`;
       }
 
       return `
-        <div class="tier-card rounded-[2.6cqw] p-[2.4cqw] border-2 transition ${
+        <div class="tier-card game-tier-card rounded-[2.6cqw] p-[2.4cqw] border-2 transition ${
           isCur ? 'bg-cyan-50 border-sky-500 shadow-md' : 'bg-white border-amber-200/90 shadow-sm'
         }">
           <div class="flex items-center justify-between gap-[2cqw]">
@@ -427,12 +444,20 @@ export class GameOverlay {
     }).join('');
 
     this.modalWrap.innerHTML = `
-      <div class="w-full h-full bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-[4.5%]">
-        <div id="ov-modal-card" class="w-full rounded-[4.5cqw] bg-gradient-to-b from-amber-600 to-amber-900 p-[1.3cqw] shadow-[0_1.6cqw_0_#451a03,0_3cqw_6cqw_rgba(0,0,0,0.6)]">
-          <div class="rounded-[3.5cqw] bg-[#fffbeb] p-[3.6cqw]">
+      <div class="game-modal-backdrop w-full h-full bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-[4.5%]">
+        <div id="ov-modal-card" class="game-modal-card w-full rounded-[4.5cqw] bg-gradient-to-b from-amber-600 to-amber-900 p-[1.3cqw] shadow-[0_1.6cqw_0_#451a03,0_3cqw_6cqw_rgba(0,0,0,0.6)]">
+          <div class="game-modal-panel rounded-[3.5cqw] bg-[#fffbeb] p-[3.6cqw]">
             <div class="text-center mb-[2.6cqw]">
-              <h2 class="text-[4.4cqw] font-extrabold text-slate-900">直达段位 · 选择水域词库</h2>
-              <p class="text-[2.4cqw] text-amber-800 mt-[0.4cqw]">全库已收录 8,073 词（含完整考研 4,356 + 雅思 3,627）</p>
+              <div class="inline-flex items-center rounded-full bg-emerald-100 px-[2.4cqw] py-[0.8cqw] text-[2.2cqw] font-bold text-emerald-800">${isIntro ? '欢迎来到青蛙过河' : '学习路线'}</div>
+              <h2 class="mt-[1cqw] text-[4.4cqw] font-extrabold text-slate-900">${isIntro ? '今天想学什么？' : '选择学习路线'}</h2>
+              <p class="text-[2.4cqw] text-amber-800 mt-[0.6cqw]">考研 4,356 · 雅思 3,627 · 成语词形 ${TIERS.find((tier) => tier.id === 'idioms')?.wordCount.toLocaleString()} 条</p>
+              <p class="text-[2.1cqw] text-slate-500 mt-[0.4cqw]">${isIntro ? '路线由浅入深，进度自动保存' : '各路线独立保存进度 · 可从任意段位开始'}</p>
+              <div class="mt-[0.8cqw] text-[1.9cqw] font-semibold text-emerald-800">
+                <a class="underline" href="https://en.wiktionary.org/wiki/Category:Chinese_chengyu" target="_blank" rel="noreferrer">成语来源：Wiktionary contributors</a>
+                <span> · </span>
+                <a class="underline" href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+                <p class="mt-[0.4cqw]">仅含词形、长度与来源，不含释义或拼音；按字数及词库内字符频率排序（启发式）</p>
+              </div>
             </div>
 
             <div class="space-y-[2cqw] max-h-[62cqh] overflow-y-auto nice-scroll pr-[0.4cqw]">
@@ -440,7 +465,7 @@ export class GameOverlay {
             </div>
 
             <button id="ov-modal-close" class="mt-[2.8cqw] w-full py-[2.2cqw] rounded-[2.4cqw] bg-slate-700 hover:bg-slate-600 active:translate-y-[0.3cqw] text-white text-[3.2cqw] font-bold shadow-[0_0.7cqw_0_#1e293b] cursor-pointer transition">
-              继续当前关
+              ${isIntro ? '从当前关开始' : '继续当前关'}
             </button>
           </div>
         </div>
@@ -492,8 +517,9 @@ export class GameOverlay {
     }
 
     const allClear = params.won && params.level >= TOTAL_LEVELS;
+    const isIdiomTier = params.tier.id === 'idioms';
     const title = allClear
-      ? '全 809 关制霸通关！'
+      ? `全 ${TOTAL_LEVELS.toLocaleString()} 关制霸通关！`
       : params.won
         ? `第 ${params.level} 关 过河成功！`
         : '差一点就上岸了';
@@ -503,17 +529,24 @@ export class GameOverlay {
         ? `<div class="py-[6cqw] text-center text-[3.3cqw] font-bold text-emerald-600">✨ 本关零失误！一次全部跳对</div>`
         : params.wrongWords
             .map(
-              (item) => `
-          <button data-en="${item.en}" class="wrong-word-row w-full flex items-center justify-between gap-[2cqw] px-[2.4cqw] py-[1.6cqw] rounded-[2cqw] bg-slate-50 hover:bg-sky-50 border border-slate-200/80 active:scale-[0.98] transition text-left cursor-pointer">
+              (item) => {
+                const rowTag = isIdiomTier ? 'div' : 'button';
+                const rowClass = isIdiomTier ? 'review-entry' : 'wrong-word-row';
+                const speakIcon = isIdiomTier
+                  ? '<span class="w-[5.2cqw] h-[5.2cqw] rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 text-[2.2cqw] font-black">形</span>'
+                  : `<span class="w-[5.2cqw] h-[5.2cqw] rounded-full bg-sky-600 text-white flex items-center justify-center shrink-0">${SVG_SPEAKER_MINI}</span>`;
+                return `
+          <${rowTag} ${isIdiomTier ? '' : `data-en="${item.en}"`} class="${rowClass} w-full flex items-center justify-between gap-[2cqw] px-[2.4cqw] py-[1.6cqw] rounded-[2cqw] bg-slate-50 hover:bg-sky-50 border border-slate-200/80 transition text-left ${isIdiomTier ? '' : 'active:scale-[0.98] cursor-pointer'}">
             <div class="flex items-center gap-[1.8cqw] min-w-0">
-              <span class="w-[5.2cqw] h-[5.2cqw] rounded-full bg-sky-600 text-white flex items-center justify-center shrink-0">${SVG_SPEAKER_MINI}</span>
+              ${speakIcon}
               <div class="min-w-0">
-                <div class="text-[3cqw] font-extrabold text-slate-900 truncate">${item.en} <span class="text-[2.2cqw] font-normal text-slate-500">${item.ipa}</span></div>
+                <div class="text-[3cqw] font-extrabold text-slate-900 truncate">${item.en} ${isIdiomTier ? '' : `<span class="text-[2.2cqw] font-normal text-slate-500">${item.ipa}</span>`}</div>
                 ${item.tag ? `<div class="text-[2cqw] text-amber-700/80 truncate">${item.tag}</div>` : ''}
               </div>
             </div>
-            <div class="text-[2.6cqw] font-bold text-rose-600 text-right shrink-0 max-w-[34cqw] truncate">${item.pos} ${item.fullZh}</div>
-          </button>`,
+            <div class="text-[2.4cqw] font-bold ${isIdiomTier ? 'text-emerald-800' : 'text-rose-600'} text-right shrink-0 max-w-[38cqw] ${isIdiomTier ? '' : 'truncate'}">${isIdiomTier ? `${item.characterCount ?? Array.from(item.en).length}字词形 · <a class="underline" href="${item.sourceUrl}" target="_blank" rel="noreferrer">查 Wiktionary 条目 ↗</a>` : `${item.pos} ${item.fullZh}`}</div>
+          </${rowTag}>`;
+              },
             )
             .join('');
 
@@ -524,11 +557,11 @@ export class GameOverlay {
         : '再试本关';
 
     this.modalWrap.innerHTML = `
-      <div class="w-full h-full bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-[4.5%]">
-        <div id="ov-res-card" class="w-full rounded-[4.5cqw] p-[1.3cqw] ${
+      <div class="game-result-backdrop w-full h-full bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-[4.5%]">
+        <div id="ov-res-card" class="game-result-card w-full rounded-[4.5cqw] p-[1.3cqw] ${
           params.won ? 'bg-gradient-to-b from-emerald-500 to-emerald-800 shadow-[0_1.6cqw_0_#14532d]' : 'bg-gradient-to-b from-orange-500 to-orange-800 shadow-[0_1.6cqw_0_#7c2d12]'
         }">
-          <div class="rounded-[3.5cqw] bg-[#fffdf7] p-[3.6cqw]">
+          <div class="game-result-panel rounded-[3.5cqw] bg-[#fffdf7] p-[3.6cqw]">
             <div class="flex flex-col items-center text-center">
               <div id="ov-lottie" class="w-[15cqw] h-[15cqw] -mt-[1cqw]"></div>
               <h2 class="text-[4.8cqw] font-extrabold text-slate-900">${title}</h2>
@@ -546,14 +579,14 @@ export class GameOverlay {
                 <div class="text-[2.2cqw] text-amber-700">最高连击</div>
               </div>
               <div>
-                <div class="text-[3.8cqw] font-extrabold text-amber-900">${params.wrongWords.length} 词</div>
+                <div class="text-[3.8cqw] font-extrabold text-amber-900">${params.wrongWords.length} ${isIdiomTier ? '条' : '词'}</div>
                 <div class="text-[2.2cqw] text-amber-700">本关失误</div>
               </div>
             </div>
 
             <!-- 错词速记列表 -->
             <div class="mt-[2.4cqw]">
-              <div class="text-[2.6cqw] font-bold text-slate-800 mb-[1.2cqw]">📖 本局错词速记（点击发音，可截图收藏）</div>
+              <div class="text-[2.6cqw] font-bold text-slate-800 mb-[1.2cqw]">${isIdiomTier ? '本局成语复盘' : '📖 本局错词速记（点击发音，可截图收藏）'}</div>
               <div class="rounded-[2.4cqw] border border-slate-200 bg-white p-[1.8cqw] max-h-[28cqh] overflow-y-auto nice-scroll space-y-[1.4cqw]">
                 ${wrongHtml}
               </div>
