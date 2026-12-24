@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #24304a;
+  --ink-2: #4b556b;
+  --muted: #7c8599;
+  --cream: #fff8ec;
+  --cream-2: #fffaf0;
+  --accent: #ff8a3d;
+  --accent-2: #ffd08a;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #231b15;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 9:16 竖屏舞台，保留星芽学堂暖米色背景与细腻波点纹理 */
+#stage {
+  position: relative;
+  width: min(100vw, calc(100vh * 9 / 16));
+  height: min(100vh, calc(100vw * 16 / 9));
+  container-type: size;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 88% 4%, rgba(255, 208, 138, 0.42), transparent 34%),
+    linear-gradient(180deg, #fffaf0 0%, #fbf0dc 100%);
+}
+
+#stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.36;
+  background-image: radial-gradient(rgba(36, 48, 74, 0.16) 1px, transparent 1px);
+  background-size: 16px 16px;
+  -webkit-mask-image: linear-gradient(#000, transparent 40%);
+  mask-image: linear-gradient(#000, transparent 40%);
+}
+
+.nice-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.nice-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.nice-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
