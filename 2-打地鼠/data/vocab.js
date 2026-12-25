@@ -1,49 +1,16 @@
-import fullData from './vocab-full.json';
+import { VOCAB_FULL } from './vocab-data.js';
 
-export type TierId = 'school' | 'cet' | 'kaoyan' | 'ielts';
-export type QuestionMode = 'en2zh' | 'zh2en';
+const w = (en, zh, pos, ipa, tier, tag) => ({
+  en,
+  zh,
+  fullZh: zh,
+  pos,
+  ipa,
+  tier,
+  tag,
+});
 
-export interface WordEntry {
-  en: string;
-  zh: string; // 荷叶/木筏上显示的精简释义（<=8字）
-  fullZh: string; // 底部题板/错词本展示的完整核心释义
-  pos: string;
-  ipa: string;
-  tier: TierId;
-  tag?: string; // 单元/课时标签
-}
-
-export interface TierMeta {
-  id: TierId;
-  name: string;
-  shortName: string;
-  subtitle: string;
-  wordCount: number;
-  startLevel: number;
-  endLevel: number;
-  color: number;
-  colorHex: string;
-  padStyle: 'leaf' | 'plank';
-  waterTop: string;
-  waterMid: string;
-  waterBot: string;
-  bankGrass: number;
-  bankRim: number;
-}
-
-type CompactRow = [string, string, string, string, string, string];
-const rawFull = fullData as { kaoyan: CompactRow[]; ielts: CompactRow[] };
-
-const w = (
-  en: string,
-  zh: string,
-  pos: string,
-  ipa: string,
-  tier: TierId,
-  tag?: string,
-): WordEntry => ({ en, zh, fullZh: zh, pos, ipa, tier, tag });
-
-const SCHOOL_WORDS: WordEntry[] = [
+const SCHOOL_WORDS = [
   w('achieve', '实现；达到', 'v.', '/əˈtʃiːv/', 'school', '中学高频'),
   w('active', '积极的', 'adj.', '/ˈæktɪv/', 'school', '中学高频'),
   w('advice', '建议；忠告', 'n.', '/ədˈvaɪs/', 'school', '中学高频'),
@@ -91,7 +58,7 @@ const SCHOOL_WORDS: WordEntry[] = [
   w('silent', '安静的', 'adj.', '/ˈsaɪlənt/', 'school', '中学高频'),
 ];
 
-const CET_WORDS: WordEntry[] = [
+const CET_WORDS = [
   w('abandon', '放弃；抛弃', 'v.', '/əˈbændən/', 'cet', '四六级核心'),
   w('absorb', '吸收；吸引', 'v.', '/əbˈzɔːb/', 'cet', '四六级核心'),
   w('abundant', '丰富的', 'adj.', '/əˈbʌndənt/', 'cet', '四六级核心'),
@@ -139,7 +106,7 @@ const CET_WORDS: WordEntry[] = [
   w('diverse', '多样的', 'adj.', '/daɪˈvɜːs/', 'cet', '四六级核心'),
 ];
 
-const KAOYAN_WORDS: WordEntry[] = rawFull.kaoyan.map(([en, zh, pos, ipa, fullZh, tag]) => ({
+const KAOYAN_WORDS = VOCAB_FULL.kaoyan.map(([en, zh, pos, ipa, fullZh, tag]) => ({
   en,
   zh,
   pos,
@@ -149,7 +116,7 @@ const KAOYAN_WORDS: WordEntry[] = rawFull.kaoyan.map(([en, zh, pos, ipa, fullZh,
   tag,
 }));
 
-const IELTS_WORDS: WordEntry[] = rawFull.ielts.map(([en, zh, pos, ipa, fullZh, tag]) => ({
+const IELTS_WORDS = VOCAB_FULL.ielts.map(([en, zh, pos, ipa, fullZh, tag]) => ({
   en,
   zh,
   pos,
@@ -159,7 +126,7 @@ const IELTS_WORDS: WordEntry[] = rawFull.ielts.map(([en, zh, pos, ipa, fullZh, t
   tag,
 }));
 
-export const VOCAB_BY_TIER: Record<TierId, WordEntry[]> = {
+export const VOCAB_BY_TIER = {
   school: SCHOOL_WORDS,
   cet: CET_WORDS,
   kaoyan: KAOYAN_WORDS,
@@ -167,90 +134,54 @@ export const VOCAB_BY_TIER: Record<TierId, WordEntry[]> = {
 };
 
 export const KAOYAN_START_LEVEL = 11;
-export const KAOYAN_CORE_START_LEVEL = 261; // 2500 基础词之后进入 1856 必考词
+export const KAOYAN_CORE_START_LEVEL = 261;
 export const IELTS_START_LEVEL = 447;
 export const TOTAL_LEVELS = 809;
 
-export const TIERS: TierMeta[] = [
+export const TIERS = [
   {
     id: 'school',
     name: '中学浅溪',
     shortName: '中学',
-    subtitle: '初高中基础词 · 45词',
+    subtitle: '初高中高频基础词汇',
     wordCount: SCHOOL_WORDS.length,
     startLevel: 1,
     endLevel: 5,
-    color: 0x22c55e,
     colorHex: '#22c55e',
-    padStyle: 'leaf',
-    waterTop: '#0d8a9e',
-    waterMid: '#15a7b4',
-    waterBot: '#095f75',
-    bankGrass: 0x22a648,
-    bankRim: 0x86efac,
   },
   {
     id: 'cet',
     name: '四六级长河',
     shortName: '四六级',
-    subtitle: '大学核心词 · 45词',
+    subtitle: '大学英语核心高频词',
     wordCount: CET_WORDS.length,
     startLevel: 6,
     endLevel: 10,
-    color: 0x38bdf8,
     colorHex: '#38bdf8',
-    padStyle: 'plank',
-    waterTop: '#0e6d8a',
-    waterMid: '#16859b',
-    waterBot: '#0a4760',
-    bankGrass: 0x2b9348,
-    bankRim: 0x7dd3fc,
   },
   {
     id: 'kaoyan',
     name: '考研激流',
     shortName: '考研',
-    subtitle: '完整考研词库 · 4,356词（218课）',
+    subtitle: '完整考研词库 · 4,356 词（218 课）',
     wordCount: KAOYAN_WORDS.length,
     startLevel: KAOYAN_START_LEVEL,
     endLevel: IELTS_START_LEVEL - 1,
-    color: 0xf59e0b,
     colorHex: '#f59e0b',
-    padStyle: 'leaf',
-    waterTop: '#165278',
-    waterMid: '#1b6d8f',
-    waterBot: '#0d3252',
-    bankGrass: 0x1e7a46,
-    bankRim: 0xfcd34d,
   },
   {
     id: 'ielts',
     name: '雅思深海',
     shortName: '雅思',
-    subtitle: '雅思词汇真经 · 3,627词（182课）',
+    subtitle: '雅思词汇真经 · 3,627 词（182 课）',
     wordCount: IELTS_WORDS.length,
     startLevel: IELTS_START_LEVEL,
     endLevel: TOTAL_LEVELS,
-    color: 0xc084fc,
     colorHex: '#c084fc',
-    padStyle: 'plank',
-    waterTop: '#1c3b72',
-    waterMid: '#1f5388',
-    waterBot: '#0f2049',
-    bankGrass: 0x1b6b58,
-    bankRim: 0xd8b4fe,
   },
 ];
 
-export interface LevelConfig {
-  level: number;
-  tier: TierId;
-  steps: number;
-  options: 4 | 5 | 6;
-  timeLimitSec: number;
-}
-
-export function getLevelConfig(level: number): LevelConfig {
+export function getLevelConfig(level) {
   const lv = Math.max(1, Math.min(TOTAL_LEVELS, level));
   if (lv <= 5) {
     return {
@@ -276,7 +207,7 @@ export function getLevelConfig(level: number): LevelConfig {
       tier: 'kaoyan',
       steps: 10,
       options: 6,
-      timeLimitSec: 50,
+      timeLimitSec: 45,
     };
   }
   return {
@@ -284,44 +215,31 @@ export function getLevelConfig(level: number): LevelConfig {
     tier: 'ielts',
     steps: 10,
     options: 6,
-    timeLimitSec: 50,
+    timeLimitSec: 45,
   };
 }
 
-export function getTierMeta(tier: TierId): TierMeta {
-  return TIERS.find((t) => t.id === tier) ?? TIERS[0];
+export function getTierMeta(tier) {
+  return TIERS.find((t) => t.id === tier) || TIERS[0];
 }
 
-export interface StepQuestion {
-  target: WordEntry;
-  mode: QuestionMode;
-  promptText: string;
-  promptSub: string;
-  options: {
-    label: string;
-    isCorrect: boolean;
-    word: WordEntry;
-  }[];
-}
-
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr];
+function shuffle(arr) {
+  const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+    const tmp = a[i];
+    a[i] = a[j];
+    a[j] = tmp;
   }
   return a;
 }
 
-/**
- * 按关卡顺序稳定切片，保证 4,356 考研词 + 3,627 雅思词全部无遗漏进入关卡
- */
-export function buildLevelPool(tier: TierId, count: number, level?: number): WordEntry[] {
-  const words = VOCAB_BY_TIER[tier];
+export function buildLevelPool(tier, count, level) {
+  const words = VOCAB_BY_TIER[tier] || SCHOOL_WORDS;
   const meta = getTierMeta(tier);
   if (level === undefined) {
-    const out: WordEntry[] = [];
-    const seen = new Set<string>();
+    const out = [];
+    const seen = new Set();
     let guard = 0;
     while (out.length < count && guard < count * 20) {
       guard++;
@@ -333,18 +251,17 @@ export function buildLevelPool(tier: TierId, count: number, level?: number): Wor
     }
     return out;
   }
-
   const indexInTier = Math.max(0, level - meta.startLevel);
   const startOffset = (indexInTier * count) % words.length;
-  const slice: WordEntry[] = [];
+  const slice = [];
   for (let i = 0; i < count; i++) {
     slice.push(words[(startOffset + i) % words.length]);
   }
   return shuffle(slice);
 }
 
-export function pickReplacementWord(tier: TierId, excludeEn: Set<string>): WordEntry {
-  const words = VOCAB_BY_TIER[tier];
+export function pickReplacementWord(tier, excludeEn) {
+  const words = VOCAB_BY_TIER[tier] || SCHOOL_WORDS;
   for (let i = 0; i < 40; i++) {
     const candidate = words[Math.floor(Math.random() * words.length)];
     if (!excludeEn.has(candidate.en)) return candidate;
@@ -352,14 +269,11 @@ export function pickReplacementWord(tier: TierId, excludeEn: Set<string>): WordE
   return words[Math.floor(Math.random() * words.length)];
 }
 
-/**
- * O(1) 高效选干扰项：同词库优先同词性，绝不重复释义或拼写，且长单词(>11字母)不上牌子
- */
-export function buildStepQuestion(target: WordEntry, optionCount: number): StepQuestion {
-  const pool = VOCAB_BY_TIER[target.tier];
-  const distractors: WordEntry[] = [];
-  const usedEn = new Set<string>([target.en.toLowerCase()]);
-  const usedZh = new Set<string>([target.zh]);
+export function buildStepQuestion(target, optionCount) {
+  const pool = VOCAB_BY_TIER[target.tier] || SCHOOL_WORDS;
+  const distractors = [];
+  const usedEn = new Set([target.en.toLowerCase()]);
+  const usedZh = new Set([target.zh]);
 
   for (let attempt = 0; attempt < 60 && distractors.length < optionCount - 1; attempt++) {
     const cand = pool[Math.floor(Math.random() * pool.length)];
@@ -380,11 +294,10 @@ export function buildStepQuestion(target: WordEntry, optionCount: number): StepQ
     }
   }
 
-  const allWords = shuffle([target, ...distractors]);
-  const maxEnLen = Math.max(...allWords.map((item) => item.en.length));
-
-  let mode: QuestionMode = Math.random() < 0.5 ? 'en2zh' : 'zh2en';
-  if (mode === 'zh2en' && (maxEnLen > 11 || allWords.some((item) => item.en.includes(' ')))) {
+  const allWords = shuffle([target].concat(distractors));
+  const maxEnLen = Math.max.apply(null, allWords.map((item) => item.en.length));
+  let mode = Math.random() < 0.5 ? 'en2zh' : 'zh2en';
+  if (mode === 'zh2en' && (maxEnLen > 11 || allWords.some((item) => item.en.indexOf(' ') >= 0))) {
     mode = 'en2zh';
   }
 
@@ -394,8 +307,8 @@ export function buildStepQuestion(target: WordEntry, optionCount: number): StepQ
     promptText: mode === 'en2zh' ? target.en : target.fullZh,
     promptSub:
       mode === 'en2zh'
-        ? `${target.pos}${target.ipa ? `  ${target.ipa}` : ''}`
-        : `${target.pos} · 敲中对应的英文地鼠`,
+        ? target.pos + (target.ipa ? '  ' + target.ipa : '')
+        : target.pos + ' · 敲中英文地鼠',
     options: allWords.map((item) => ({
       label: mode === 'en2zh' ? item.zh : item.en,
       isCorrect: item.en === target.en,

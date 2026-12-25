@@ -1,22 +1,14 @@
-export type MoleKind = 'normal' | 'gold' | 'bomb';
-export type MoleExpression = 'peek' | 'dizzy' | 'flee';
-
+// 2× 超采样离屏精灵缓存：所有径向/线性渐变仅在建图时绘制一次，渲染循环零渐变分配、零 shadowBlur
 const SPRITE_W = 148;
 const SPRITE_H = 148;
-const SCALE = 2; // 2x supersampled offscreen cache for razor-sharp rendering
+const SCALE = 2;
 const ANCHOR_X = 74;
 const ANCHOR_Y = 122;
 
-const cache = new Map<string, HTMLCanvasElement>();
+const moleCache = new Map();
+const stampCache = new Map();
 
-function roundRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-): void {
+export function roundRectPath(ctx, x, y, w, h, r) {
   const rad = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + rad, y);
@@ -31,14 +23,15 @@ function roundRectPath(
   ctx.closePath();
 }
 
-function drawFurTuft(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  angle: number,
-  len: number,
-  color: string,
-): void {
+function makeOffscreen(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  return { c, ctx };
+}
+
+function drawFurTuft(ctx, x, y, angle, len, color) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
@@ -51,7 +44,7 @@ function drawFurTuft(
   ctx.restore();
 }
 
-function drawSpiralEye(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+function drawSpiralEye(ctx, cx, cy) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.fillStyle = '#fffdf7';
@@ -62,7 +55,6 @@ function drawSpiralEye(ctx: CanvasRenderingContext2D, cx: number, cy: number): v
   ctx.lineWidth = 1.8;
   ctx.stroke();
 
-  // Mosquito-coil spiral (蚊香眼)
   ctx.beginPath();
   ctx.lineWidth = 1.7;
   ctx.lineCap = 'round';
@@ -77,7 +69,7 @@ function drawSpiralEye(ctx: CanvasRenderingContext2D, cx: number, cy: number): v
   ctx.restore();
 }
 
-function drawStarEye(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+function drawStarEye(ctx, cx, cy) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.fillStyle = '#facc15';
@@ -98,15 +90,8 @@ function drawStarEye(ctx: CanvasRenderingContext2D, cx: number, cy: number): voi
   ctx.restore();
 }
 
-function buildMoleSprite(
-  kind: MoleKind,
-  expr: MoleExpression,
-  blink: boolean,
-): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = SPRITE_W * SCALE;
-  canvas.height = SPRITE_H * SCALE;
-  const ctx = canvas.getContext('2d')!;
+function buildMoleSprite(kind, expr, blink, fontFamily) {
+  const { c: canvas, ctx } = makeOffscreen(SPRITE_W * SCALE, SPRITE_H * SCALE);
   ctx.scale(SCALE, SCALE);
   ctx.translate(ANCHOR_X, ANCHOR_Y);
 
@@ -152,11 +137,9 @@ function buildMoleSprite(
           blush: 'rgba(255, 118, 118, 0.58)',
         };
 
-  // Slight ear droop when dizzy or fleeing
   const earY = expr === 'dizzy' ? -55 : expr === 'flee' ? -54 : -61;
   const earSpread = expr === 'flee' ? 29 : 25;
 
-  // 1. Ears with inner shadow & rim light
   for (const dir of [-1, 1]) {
     ctx.save();
     ctx.translate(dir * earSpread, earY);
@@ -176,7 +159,6 @@ function buildMoleSprite(
     ctx.restore();
   }
 
-  // 2. Plump furry body + head with 3D radial shading
   const bodyGrad = ctx.createRadialGradient(-10, -56, 8, 0, -28, 56);
   bodyGrad.addColorStop(0, palette.furLight);
   bodyGrad.addColorStop(0.55, palette.furMid);
@@ -186,7 +168,6 @@ function buildMoleSprite(
   roundRectPath(ctx, -35, -70, 70, 88, 34);
   ctx.fill();
 
-  // Warm rim highlight on top-left crown
   ctx.save();
   ctx.clip();
   ctx.strokeStyle = isGold ? 'rgba(255, 255, 255, 0.7)' : 'rgba(255, 244, 224, 0.38)';
@@ -195,7 +176,6 @@ function buildMoleSprite(
   ctx.arc(-6, -34, 34, Math.PI * 1.05, Math.PI * 1.72);
   ctx.stroke();
 
-  // Soft lower burrow ambient shadow
   const botShadow = ctx.createLinearGradient(0, -10, 0, 18);
   botShadow.addColorStop(0, 'rgba(0,0,0,0)');
   botShadow.addColorStop(1, 'rgba(0,0,0,0.34)');
@@ -203,31 +183,26 @@ function buildMoleSprite(
   ctx.fillRect(-36, -10, 72, 30);
   ctx.restore();
 
-  // Crisp outer contour
   ctx.strokeStyle = palette.furStroke;
   ctx.lineWidth = 2.2;
   roundRectPath(ctx, -35, -70, 70, 88, 34);
   ctx.stroke();
 
-  // 3. Tactile fur tufts on cheeks & top cowlick
   drawFurTuft(ctx, -33, -44, -1.15, 7, palette.furMid);
   drawFurTuft(ctx, -34, -37, -1.35, 6.5, palette.furDark);
   drawFurTuft(ctx, 33, -44, 1.15, 7, palette.furMid);
   drawFurTuft(ctx, 34, -37, 1.35, 6.5, palette.furDark);
 
   if (!isGold && !isBomb) {
-    // Cute 3-strand hair cowlick
     drawFurTuft(ctx, -4, -69, -0.25, 10, palette.tuft);
     drawFurTuft(ctx, 1, -70, 0.08, 12, palette.furLight);
     drawFurTuft(ctx, 6, -69, 0.36, 9, palette.tuft);
   } else if (isBomb) {
-    // Spiky punk fur tufts under bandana
     drawFurTuft(ctx, -18, -68, -0.45, 9, '#1f2937');
     drawFurTuft(ctx, 0, -70, 0, 11, '#111827');
     drawFurTuft(ctx, 18, -68, 0.45, 9, '#1f2937');
   }
 
-  // 4. Special headwear: Gold Crown OR Bomb Red Bandana + Metal Fuse Dome
   if (isGold) {
     ctx.save();
     const crownGrad = ctx.createLinearGradient(0, -90, 0, -64);
@@ -249,7 +224,6 @@ function buildMoleSprite(
     ctx.fill();
     ctx.stroke();
 
-    // Crown jewels
     ctx.fillStyle = '#ef4444';
     ctx.beginPath();
     ctx.arc(0, -72, 3.2, 0, Math.PI * 2);
@@ -261,7 +235,6 @@ function buildMoleSprite(
     ctx.fill();
     ctx.restore();
   } else if (isBomb) {
-    // Red danger bandana + knotted tails + warning skull/bomb badge
     ctx.fillStyle = '#ef4444';
     roundRectPath(ctx, -33, -67, 66, 13, 6);
     ctx.fill();
@@ -269,7 +242,6 @@ function buildMoleSprite(
     ctx.lineWidth = 1.8;
     ctx.stroke();
 
-    // Bandana knot tails on right
     ctx.beginPath();
     ctx.moveTo(31, -61);
     ctx.lineTo(43, -67);
@@ -280,19 +252,17 @@ function buildMoleSprite(
     ctx.fill();
     ctx.stroke();
 
-    // Center dark iron emblem
     ctx.fillStyle = '#111827';
     ctx.beginPath();
     ctx.arc(0, -60.5, 5.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fde047';
-    ctx.font = '900 8px sans-serif';
+    ctx.font = 'bold 8px ' + fontFamily;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('!', 0, -60);
   }
 
-  // 5. Soft cream muzzle & cheek blushes
   const muzGrad = ctx.createRadialGradient(0, -37, 2, 0, -35, 24);
   muzGrad.addColorStop(0, '#ffffff');
   muzGrad.addColorStop(1, palette.muzzle);
@@ -311,12 +281,9 @@ function buildMoleSprite(
     ctx.fill();
   }
 
-  // 6. Eyes by Expression (peek / dizzy / flee)
   if (expr === 'dizzy') {
     drawSpiralEye(ctx, -14, -48);
     drawStarEye(ctx, 14, -48);
-
-    // Cute swollen bump on head
     ctx.fillStyle = '#fca5a5';
     ctx.strokeStyle = '#b91c1c';
     ctx.lineWidth = 1.5;
@@ -325,7 +292,6 @@ function buildMoleSprite(
     ctx.fill();
     ctx.stroke();
   } else if (expr === 'flee') {
-    // Panicked tight > < eyes
     ctx.strokeStyle = '#1f2937';
     ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
@@ -348,20 +314,17 @@ function buildMoleSprite(
       ctx.stroke();
     }
   } else {
-    // Expressive glossy eyes with double catchlights
     for (const ex of [-14, 14]) {
       ctx.fillStyle = isBomb ? '#111827' : '#1e293b';
       ctx.beginPath();
       ctx.arc(ex, -48, 5.4, 0, Math.PI * 2);
       ctx.fill();
 
-      // Warm lower iris bounce
       ctx.fillStyle = isBomb ? '#ef4444' : isGold ? '#f59e0b' : '#92400e';
       ctx.beginPath();
       ctx.arc(ex, -46.2, 2.8, 0, Math.PI);
       ctx.fill();
 
-      // Main crisp catchlight + tiny secondary sparkle
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(ex - 1.7, -50, 2.1, 0, Math.PI * 2);
@@ -370,9 +333,7 @@ function buildMoleSprite(
       ctx.arc(ex + 1.8, -46.2, 0.9, 0, Math.PI * 2);
       ctx.fill();
     }
-
     if (isBomb) {
-      // Fierce furrowed eyebrows
       ctx.strokeStyle = '#030712';
       ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
@@ -385,7 +346,6 @@ function buildMoleSprite(
     }
   }
 
-  // 7. 3D Button Nose with glossy highlight
   ctx.fillStyle = palette.nose;
   ctx.beginPath();
   ctx.ellipse(0, -40, 5.8, 4.1, 0, 0, Math.PI * 2);
@@ -398,9 +358,7 @@ function buildMoleSprite(
   ctx.ellipse(-1.8, -41.4, 1.9, 1.1, -0.3, 0, Math.PI * 2);
   ctx.fill();
 
-  // 8. Mouth by expression
   if (expr === 'dizzy') {
-    // Wavy stunned "o" mouth
     ctx.fillStyle = '#e11d48';
     ctx.beginPath();
     ctx.ellipse(0, -31, 4.5, 3.6, 0, 0, Math.PI * 2);
@@ -409,7 +367,6 @@ function buildMoleSprite(
     ctx.lineWidth = 1.5;
     ctx.stroke();
   } else if (expr === 'flee') {
-    // Panicked wavy grimace
     ctx.strokeStyle = palette.furStroke;
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
@@ -419,7 +376,6 @@ function buildMoleSprite(
     ctx.quadraticCurveTo(3.5, -28, 7, -31);
     ctx.stroke();
   } else {
-    // Cheerful smile + cute buck tooth
     ctx.strokeStyle = palette.furStroke;
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
@@ -436,7 +392,6 @@ function buildMoleSprite(
     ctx.strokeRect(-2.4, -31.8, 4.8, 3.5);
   }
 
-  // 9. Whiskers
   ctx.strokeStyle = isBomb ? 'rgba(209, 213, 219, 0.65)' : 'rgba(91, 46, 18, 0.55)';
   ctx.lineWidth = 1.4;
   ctx.lineCap = 'round';
@@ -454,17 +409,119 @@ function buildMoleSprite(
   return canvas;
 }
 
-export function drawMoleSprite(
-  ctx: CanvasRenderingContext2D,
-  kind: MoleKind,
-  expr: MoleExpression,
-  blink: boolean,
-): void {
-  const key = `${kind}:${expr}:${blink && expr === 'peek' ? '1' : '0'}`;
-  let sprite = cache.get(key);
+export function drawMoleSprite(ctx, kind, expr, blink, fontFamily) {
+  const key = kind + ':' + expr + ':' + (blink && expr === 'peek' ? '1' : '0');
+  let sprite = moleCache.get(key);
   if (!sprite) {
-    sprite = buildMoleSprite(kind, expr, blink && expr === 'peek');
-    cache.set(key, sprite);
+    sprite = buildMoleSprite(kind, expr, blink && expr === 'peek', fontFamily || 'sans-serif');
+    moleCache.set(key, sprite);
   }
   ctx.drawImage(sprite, -ANCHOR_X, -ANCHOR_Y, SPRITE_W, SPRITE_H);
+}
+
+export function drawGoldHaloStamp(ctx, x, y, r, alpha) {
+  let stamp = stampCache.get('goldHalo');
+  if (!stamp) {
+    const { c, ctx: s } = makeOffscreen(140, 140);
+    const g = s.createRadialGradient(70, 70, 10, 70, 70, 68);
+    g.addColorStop(0, 'rgba(254, 240, 138, 0.9)');
+    g.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    s.fillStyle = g;
+    s.beginPath();
+    s.arc(70, 70, 68, 0, Math.PI * 2);
+    s.fill();
+    stamp = c;
+    stampCache.set('goldHalo', stamp);
+  }
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(stamp, x - r, y - r, r * 2, r * 2);
+  ctx.restore();
+}
+
+export function drawBurrowStamp(ctx, x, y, scale) {
+  let stamp = stampCache.get('burrow');
+  if (!stamp) {
+    const { c, ctx: s } = makeOffscreen(240, 100);
+    s.scale(2, 2);
+    s.translate(60, 25);
+
+    s.fillStyle = 'rgba(18, 52, 16, 0.36)';
+    s.beginPath();
+    s.ellipse(0, 7, 54, 20, 0, 0, Math.PI * 2);
+    s.fill();
+
+    s.fillStyle = '#9a6537';
+    s.beginPath();
+    s.ellipse(0, 3, 49, 17, 0, 0, Math.PI * 2);
+    s.fill();
+
+    const holeGrad = s.createRadialGradient(0, 2, 4, 0, 4, 45);
+    holeGrad.addColorStop(0, '#120803');
+    holeGrad.addColorStop(0.7, '#27150a');
+    holeGrad.addColorStop(1, '#4a2d19');
+    s.fillStyle = holeGrad;
+    s.beginPath();
+    s.ellipse(0, 4, 43, 13.8, 0, 0, Math.PI * 2);
+    s.fill();
+
+    stamp = c;
+    stampCache.set('burrow', stamp);
+  }
+  ctx.drawImage(stamp, x - 60 * scale, y - 25 * scale, 120 * scale, 50 * scale);
+}
+
+export function drawMalletStamp(ctx, dangerRed) {
+  const key = dangerRed ? 'malletRed' : 'malletMain';
+  let stamp = stampCache.get(key);
+  if (!stamp) {
+    const { c, ctx: s } = makeOffscreen(220, 160);
+    s.scale(2, 2);
+    s.translate(82, 44);
+
+    // Handle
+    roundRectPath(s, -50, -5.5, 62, 11, 5.5);
+    s.fillStyle = '#f5cfa0';
+    s.fill();
+    s.strokeStyle = '#7c3f12';
+    s.lineWidth = 2;
+    s.stroke();
+
+    // Grip pommel
+    roundRectPath(s, 4, -7.5, 11, 15, 4.5);
+    s.fillStyle = dangerRed ? '#dc2626' : '#ef4444';
+    s.fill();
+    s.stroke();
+
+    // Cylinder head
+    roundRectPath(s, -64, -27, 34, 48, 9);
+    const hg = s.createLinearGradient(-64, -27, -30, 21);
+    hg.addColorStop(0, '#ef4444');
+    hg.addColorStop(0.5, '#dc2626');
+    hg.addColorStop(1, '#991b1b');
+    s.fillStyle = hg;
+    s.fill();
+    s.strokeStyle = '#681414';
+    s.lineWidth = 2.2;
+    s.stroke();
+
+    // Cream padded strike caps
+    roundRectPath(s, -62, -29, 30, 8, 4);
+    s.fillStyle = '#fef3c7';
+    s.fill();
+    s.stroke();
+
+    roundRectPath(s, -62, 15, 30, 8, 4);
+    s.fillStyle = '#fef3c7';
+    s.fill();
+    s.stroke();
+
+    // Yellow stripe
+    s.fillStyle = '#facc15';
+    s.fillRect(-62, -5, 30, 7);
+
+    stamp = c;
+    stampCache.set(key, stamp);
+  }
+  ctx.drawImage(stamp, -82, -44, 110, 80);
 }

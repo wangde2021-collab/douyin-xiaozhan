@@ -1,6 +1,3 @@
-node_modules
-dist
-dist-single
-release
+.douyin-interact-bridge-cli/
 *.log
 .DS_Store
