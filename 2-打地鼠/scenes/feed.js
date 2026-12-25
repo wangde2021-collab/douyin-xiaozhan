@@ -115,18 +115,31 @@ export function createFeed(appCtx) {
       drawPlayfieldWorld(ctx, layout, appCtx.font);
       hudButtons = drawTopHudAndPrompt(ctx, layout, appCtx.font, isMuted());
 
-      // 首局开场操作引导（纯画布内小字，首次点击即消失）
-      if (!game.hasTappedOnce && !game.ended && game.level === 1 && game.stepIdx === 0) {
-        const gx = layout.board.cx;
-        const gy = layout.board.bottom - 14;
-        roundRectPath(ctx, gx - 118, gy - 12, 236, 24, 12);
-        ctx.fillStyle = 'rgba(10, 28, 18, 0.78)';
+      // Feed 常驻底部玩法提示横幅（紧贴约 18% 安全区上方，填空且一眼看懂规则）
+      if (!game.ended) {
+        const bw = Math.min(layout.board.right - layout.board.left - 8, 308);
+        const bh = 30;
+        const bx = layout.board.cx - bw * 0.5;
+        const by = layout.bannerY - bh * 0.5;
+        roundRectPath(ctx, bx, by + 2, bw, bh, 15);
+        ctx.fillStyle = 'rgba(4, 18, 10, 0.45)';
         ctx.fill();
-        ctx.font = 'bold 11.5px ' + appCtx.font;
+        roundRectPath(ctx, bx, by, bw, bh, 15);
+        ctx.fillStyle = game.feverLeft > 0 ? 'rgba(180, 83, 9, 0.92)' : 'rgba(9, 34, 20, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = game.feverLeft > 0 ? '#fde047' : 'rgba(251, 191, 36, 0.65)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.font = 'bold 12px ' + appCtx.font;
         ctx.fillStyle = '#fffdf7';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🔨 点击对应词牌的地鼠即可敲击', gx, gy + 0.5);
+        const tipTxt =
+          game.feverLeft > 0
+            ? '🔥 狂热连击中 · 全部词牌双倍得分！'
+            : '🔨 点对词牌得分 · 👑 金鼠双倍+2秒 · 💣 炸弹别敲';
+        ctx.fillText(tipTxt, layout.board.cx, by + bh * 0.5 + 0.5, bw - 16);
       }
 
       // Feed 局终画布内直接结算卡（无全屏暗罩弹窗）

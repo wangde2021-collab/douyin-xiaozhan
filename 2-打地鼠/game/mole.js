@@ -115,6 +115,7 @@ export const game = {
   butterflies: [
     { x: 65, baseY: 220, y: 220, vx: 22, phase: 0, color: '#fde047' },
     { x: 310, baseY: 290, y: 290, vx: -18, phase: 2.1, color: '#fb923c' },
+    { x: 180, baseY: 610, y: 610, vx: 19, phase: 4.2, color: '#f9a8d4' },
   ],
 };
 
@@ -139,27 +140,43 @@ function centeredSpan(width, safe, avoids, y0, y1, minPad) {
   return { left, right, width: Math.max(200, right - left), cx: (left + right) * 0.5 };
 }
 
+function boardSpanBounds(width, safe, avoids, y0, y1, minPad) {
+  let left = Math.max(minPad, safe.left);
+  let right = Math.min(width - minPad, safe.right);
+  for (let i = 0; i < avoids.length; i++) {
+    const a = avoids[i];
+    if (a.bottom <= y0 || a.top >= y1) continue;
+    if (a.left <= width * 0.45 && a.right < width * 0.65) {
+      left = Math.max(left, a.right + 4);
+    } else if (a.right >= width * 0.55 && a.left > width * 0.35) {
+      right = Math.min(right, a.left - 4);
+    }
+  }
+  const w = Math.max(220, right - left);
+  return { left, right, width: w, cx: (left + right) * 0.5 };
+}
+
 export function computeLayout(width, height, snapshot, isDetail) {
   const avoids = (snapshot && Array.isArray(snapshot.avoidAreas)) ? snapshot.avoidAreas : [];
   const defaultSafe = isDetail
     ? { left: 14, top: Math.round(height * 0.08), right: width - 44, bottom: Math.round(height * 0.93) }
-    : { left: 14, top: Math.round(height * 0.065), right: width - 14, bottom: Math.round(height * 0.77) };
+    : { left: 14, top: Math.round(height * 0.065), right: width - 14, bottom: Math.round(height * 0.815) };
   const safe = (snapshot && snapshot.safeArea) ? snapshot.safeArea : defaultSafe;
 
   let topLimit = safe.top;
-  let botLimit = safe.bottom;
+  let botLimit = isDetail ? safe.bottom : Math.round(height * 0.815);
   for (let i = 0; i < avoids.length; i++) {
     const a = avoids[i];
     const spansCenter = a.left < width * 0.72 && a.right > width * 0.28;
     if (!spansCenter) continue;
     if (a.top <= height * 0.2 && a.bottom < height * 0.35) {
       topLimit = Math.max(topLimit, a.bottom + 4);
-    } else if (a.bottom >= height * 0.7 && a.top > height * 0.5) {
+    } else if (isDetail && a.bottom >= height * 0.7 && a.top > height * 0.5) {
       botLimit = Math.min(botLimit, a.top - 6);
     }
   }
-  topLimit = Math.max(topLimit, isDetail ? 58 : 52);
-  botLimit = Math.min(botLimit, isDetail ? height - 24 : height * 0.77);
+  topLimit = Math.max(topLimit, isDetail ? 58 : 50);
+  botLimit = Math.min(botLimit, isDetail ? height - 24 : Math.round(height * 0.815));
 
   const hudSpan = centeredSpan(width, safe, avoids, topLimit, topLimit + 132, 14);
   const hudW = Math.min(400, hudSpan.width);
@@ -171,21 +188,25 @@ export function computeLayout(width, height, snapshot, isDetail) {
   const promptY = barY + 18;
   const promptH = clamp(Math.round(height * 0.095), 72, 86);
 
-  // 3×3 洞口与地鼠区：留足地平线空间且避开右侧按钮与底部文字
-  const gridTopMin = promptY + promptH + 46;
-  const gridBot = Math.max(gridTopMin + 210, botLimit - 8);
-  const boardSpan = centeredSpan(width, safe, avoids, gridTopMin - 24, gridBot, 14);
-  const availW = Math.min(390, boardSpan.width);
-  const colGap = clamp(availW / 3, 86, 128);
-  const rowGap = clamp((gridBot - gridTopMin) / 2.95, 76, 114);
-  const firstRowY = gridTopMin + rowGap * 0.48;
+  // 3×3 洞口与地鼠区：Feed 下拉拉伸铺至 ~70% 屏幕高度，底部预留约 18% 标题安全区 + 提示横幅
+  const gridTopMin = promptY + promptH + (isDetail ? 48 : 54);
+  const playBot = isDetail ? botLimit - 10 : Math.min(Math.round(height * 0.745), botLimit - 46);
+  const gridBot = Math.max(gridTopMin + 230, playBot);
+  const boardSpan = isDetail
+    ? centeredSpan(width, safe, avoids, gridTopMin - 24, gridBot, 14)
+    : boardSpanBounds(width, safe, avoids, gridTopMin - 24, botLimit, 12);
+  const availW = Math.min(400, boardSpan.width);
+  const colGap = clamp(availW / 3, 92, 130);
+  const rowGap = clamp((gridBot - gridTopMin) / 2.68, 84, 134);
+  const firstRowY = gridTopMin + rowGap * 0.44;
 
   const cols = [boardSpan.cx - colGap, boardSpan.cx, boardSpan.cx + colGap];
   const rows = [firstRowY, firstRowY + rowGap, firstRowY + rowGap * 2];
-  const placardW = clamp(colGap - 6, 82, 112);
-  const placardH = clamp(Math.round(rowGap * 0.36), 32, 38);
-  const holeScale = clamp(colGap / 118, 0.72, 1.0);
-  const horizonY = Math.max(promptY + promptH + 14, firstRowY - 56 * holeScale);
+  const placardW = clamp(colGap - 4, 88, 114);
+  const placardH = clamp(Math.round(rowGap * 0.34), 36, 42);
+  const holeScale = clamp(colGap / 114, 0.78, 1.0);
+  const horizonY = Math.max(promptY + promptH + 14, firstRowY - 58 * holeScale);
+  const bannerY = isDetail ? botLimit - 24 : Math.min(Math.round(height * 0.805) - 16, Math.max(rows[2] + 64, botLimit - 18));
 
   const centers = [];
   for (let r = 0; r < 3; r++) {
@@ -201,6 +222,7 @@ export function computeLayout(width, height, snapshot, isDetail) {
     topLimit,
     botLimit,
     horizonY,
+    bannerY,
     hud: { left: hudLeft, top: hudTop, w: hudW, cx: hudSpan.cx, row1H, barY },
     prompt: { left: hudLeft, top: promptY, w: hudW, h: promptH, cx: hudSpan.cx },
     board: {
@@ -208,7 +230,7 @@ export function computeLayout(width, height, snapshot, isDetail) {
       left: boardSpan.left,
       right: boardSpan.right,
       top: gridTopMin - 20,
-      bottom: gridBot,
+      bottom: Math.max(gridBot, rows[2] + 28 * holeScale),
       colGap,
       rowGap,
       placardW,
@@ -389,13 +411,13 @@ export function paintFullBackground(ctx, canvas, layout) {
     bctx.fillStyle = '#aff072';
     bctx.fillRect(0, hy - 1, w, 3);
 
-    // 草丛点缀与雏菊（在安全区周围自然散布）
+    // 草丛点缀与盛开野花丛（烘托下半部草地氛围，底部 18% 保持深绿暗底色确保白字清晰）
     bctx.strokeStyle = 'rgba(22, 82, 24, 0.55)';
     bctx.lineWidth = 1.8;
     bctx.lineCap = 'round';
-    for (let i = 0; i < 16; i++) {
-      const gx = 20 + ((i * 89) % (w - 40));
-      const gy = hy + 26 + ((i * 71) % Math.max(80, h - hy - 60));
+    for (let i = 0; i < 20; i++) {
+      const gx = 18 + ((i * 89) % (w - 36));
+      const gy = hy + 24 + ((i * 67) % Math.max(80, Math.round(h * 0.79) - hy));
       bctx.beginPath();
       bctx.moveTo(gx - 3.5, gy + 3);
       bctx.lineTo(gx - 5, gy - 2.5);
@@ -404,9 +426,41 @@ export function paintFullBackground(ctx, canvas, layout) {
       bctx.moveTo(gx + 3.5, gy + 3);
       bctx.lineTo(gx + 5, gy - 2);
       bctx.stroke();
-      if (i % 2 === 0 && gy < h * 0.78) {
-        drawDaisy(bctx, Math.min(w - 18, gx + 16), gy + 8, 0.82);
+      if (i % 2 === 0 && gy < h * 0.79) {
+        drawDaisy(bctx, Math.min(w - 18, gx + 15), gy + 7, 0.85);
       }
+    }
+
+    // 下半部前景花丛群落（贴合安全区上沿两侧，不抢词牌焦点）
+    const clusterSpots = [
+      { x: 34, y: Math.round(h * 0.725), petal: '#f9a8d4', s: 0.96 },
+      { x: 54, y: Math.round(h * 0.742), petal: '#fffdf5', s: 0.82 },
+      { x: 96, y: Math.round(h * 0.748), petal: '#fde047', s: 0.76 },
+      { x: Math.round(w * 0.72), y: Math.round(h * 0.735), petal: '#fffdf5', s: 0.92 },
+      { x: Math.round(w * 0.79), y: Math.round(h * 0.748), petal: '#f9a8d4', s: 0.84 },
+      { x: Math.round(w * 0.86), y: Math.round(h * 0.726), petal: '#fde68a', s: 0.74 },
+    ];
+    for (let i = 0; i < clusterSpots.length; i++) {
+      const fl = clusterSpots[i];
+      bctx.fillStyle = '#2d7a2b';
+      bctx.beginPath();
+      bctx.ellipse(fl.x, fl.y + 4, 15 * fl.s, 6 * fl.s, 0, 0, Math.PI * 2);
+      bctx.fill();
+      bctx.save();
+      bctx.translate(fl.x, fl.y);
+      bctx.scale(fl.s, fl.s);
+      bctx.fillStyle = fl.petal;
+      for (let k = 0; k < 5; k++) {
+        const ang = (k * Math.PI * 2) / 5;
+        bctx.beginPath();
+        bctx.arc(Math.cos(ang) * 4.4, Math.sin(ang) * 4.4, 2.7, 0, Math.PI * 2);
+        bctx.fill();
+      }
+      bctx.fillStyle = '#f59e0b';
+      bctx.beginPath();
+      bctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+      bctx.fill();
+      bctx.restore();
     }
 
     // 8. 暖色斜向阳光光束滤镜（静态烘焙进背景，无运行期渐变耗时）
@@ -1233,19 +1287,19 @@ export function drawPlayfieldWorld(ctx, layout, font) {
       const hasCjk = /[\u4e00-\u9fa5]/.test(text);
       if (hasCjk) {
         if (text.length <= 5) {
-          ctx.font = 'bold 14.5px ' + font;
+          ctx.font = 'bold 16px ' + font;
           ctx.fillText(text, cx, cy + 0.5, pw - 8);
         } else if (text.length <= 7) {
-          ctx.font = 'bold 12.5px ' + font;
+          ctx.font = 'bold 14px ' + font;
           ctx.fillText(text, cx, cy + 0.5, pw - 6);
         } else {
           const mid = Math.ceil(text.length / 2);
-          ctx.font = 'bold 11.5px ' + font;
-          ctx.fillText(text.slice(0, mid), cx, cy - 6.5, pw - 6);
-          ctx.fillText(text.slice(mid), cx, cy + 6.5, pw - 6);
+          ctx.font = 'bold 12.5px ' + font;
+          ctx.fillText(text.slice(0, mid), cx, cy - 7, pw - 6);
+          ctx.fillText(text.slice(mid), cx, cy + 7, pw - 6);
         }
       } else {
-        const fs = text.length > 9 ? 13.5 : text.length > 7 ? 15.5 : 17;
+        const fs = text.length > 9 ? 15 : text.length > 7 ? 17 : 19;
         ctx.font = 'bold ' + fs + 'px ' + font;
         ctx.fillText(text, cx, cy + 0.5, pw - 8);
       }
@@ -1253,13 +1307,13 @@ export function drawPlayfieldWorld(ctx, layout, font) {
     }
   }
 
-  // 3. 漂浮花瓣与振翅蝴蝶
+  // 3. 漂浮花瓣与振翅蝴蝶（分布在远景栅栏与下半部花丛上空，不遮挡词牌文字）
   for (let i = 0; i < game.petals.length; i++) {
     const pt = game.petals[i];
     const px = ((pt.x / 420) * w);
     const py = clamp(pt.y, hy - 10, layout.botLimit);
     ctx.save();
-    ctx.globalAlpha = 0.72;
+    ctx.globalAlpha = 0.42;
     ctx.translate(px, py);
     ctx.rotate(game.animTime * 2 + pt.phase);
     ctx.fillStyle = pt.color;
@@ -1271,7 +1325,10 @@ export function drawPlayfieldWorld(ctx, layout, font) {
   for (let i = 0; i < game.butterflies.length; i++) {
     const bf = game.butterflies[i];
     const bx = (bf.x / 420) * w;
-    const by = clamp(bf.y, hy - 18, layout.botLimit - 30);
+    const isLower = i >= 2;
+    const minY = isLower ? Math.min(layout.bannerY - 26, layout.board.bottom + 4) : hy - 20;
+    const maxY = isLower ? layout.bannerY - 12 : hy + 16;
+    const by = minY + (maxY - minY) * (0.5 + 0.45 * Math.sin(game.animTime * 3.1 + bf.phase));
     const flap = Math.abs(Math.sin(game.animTime * 13 + bf.phase));
     ctx.save();
     ctx.translate(bx, by);
@@ -1382,13 +1439,48 @@ export function drawPlayfieldWorld(ctx, layout, font) {
     ctx.restore();
   } else {
     const rx = layout.board.right - 22;
-    const ry = layout.board.bottom - 14 + Math.sin(game.animTime * 3.4) * 3;
+    const ry = layout.bannerY - 26 + Math.sin(game.animTime * 3.4) * 3;
     const rot = 0.32 + Math.sin(game.animTime * 2.1) * 0.06;
     ctx.save();
     ctx.translate(rx, ry);
     ctx.rotate(rot);
     ctx.scale(0.76, 0.76);
     drawMalletStamp(ctx, false);
+    ctx.restore();
+  }
+
+  // 5b. Feed 下半部氛围吉祥物（左下角草窝探头眨眼招手小地鼠，纯氛围装饰不挡操作）
+  if (!layout.isDetail && !game.ended) {
+    const mx = layout.board.left + 32;
+    const my = layout.bannerY - 20;
+    const wave = Math.sin(game.animTime * 6.2) * 0.34;
+    const mascotBlink = Math.sin(game.animTime * 1.35) > 0.94;
+    ctx.save();
+    drawBurrowStamp(ctx, mx, my, 0.56);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mx - 38, my - 72, 76, 75);
+    ctx.clip();
+    ctx.translate(mx, my + 4 + Math.sin(game.animTime * 2.5) * 1.8);
+    ctx.scale(0.56, 0.56);
+    drawMoleSprite(ctx, 'normal', 'peek', mascotBlink, font);
+    // 挥动的小爪子
+    ctx.save();
+    ctx.translate(32, -26);
+    ctx.rotate(-0.45 + wave);
+    ctx.fillStyle = '#c8804a';
+    ctx.strokeStyle = '#5b2e12';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, -8, 8, 12, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+    ctx.fillStyle = '#3f992b';
+    ctx.beginPath();
+    ctx.ellipse(mx, my + 6, 27, 5.5, 0, 0, Math.PI);
+    ctx.fill();
     ctx.restore();
   }
 
