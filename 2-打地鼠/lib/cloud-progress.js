@@ -7,6 +7,7 @@ export function createCloudProgress(getSnapshot, mergeRestore) {
   let saving = false;
   let lastSaveAt = 0;
   let retryTimer = null;
+  let urgentFlush = false;
 
   async function start() {
     if (typeof dy === 'undefined' || typeof dy.loadArchive !== 'function') {
@@ -50,6 +51,7 @@ export function createCloudProgress(getSnapshot, mergeRestore) {
     if (typeof dy === 'undefined' || typeof dy.saveArchive !== 'function') return;
     saving = true;
     dirty = false;
+    urgentFlush = false;
     lastSaveAt = Date.now();
     try {
       const payload = JSON.stringify(getSnapshot());
@@ -61,7 +63,10 @@ export function createCloudProgress(getSnapshot, mergeRestore) {
       dirty = true;
     } finally {
       saving = false;
-      if (dirty) scheduleSave();
+      if (dirty) {
+        if (urgentFlush) void flush();
+        else scheduleSave();
+      }
     }
   }
 
@@ -70,5 +75,17 @@ export function createCloudProgress(getSnapshot, mergeRestore) {
     scheduleSave();
   }
 
-  return { start, changed };
+  function flushNow(forceDirty = false) {
+    if (forceDirty) dirty = true;
+    if (!dirty) return;
+    urgentFlush = true;
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (!loaded || saving) return;
+    void flush();
+  }
+
+  return { start, changed, flushNow };
 }

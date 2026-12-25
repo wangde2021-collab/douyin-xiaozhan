@@ -1,3 +1,4 @@
+import { TOTAL_LEVELS } from './data/vocab.js';
 import { game, startLevel } from './game/mole.js';
 import { initAudio, isMuted, setAudioPaused, setMuted } from './lib/audio.js';
 import { createCloudProgress } from './lib/cloud-progress.js';
@@ -30,7 +31,7 @@ try {
 
 const store = createCloudProgress(
   () => ({
-    level: game.level,
+    level: game.ended && game.won ? Math.min(TOTAL_LEVELS, game.level + 1) : game.level,
     bestScore: game.bestScore,
     tierProgress: game.tierProgress,
     muted: isMuted(),
@@ -193,6 +194,7 @@ safeAreaSub = dy.watchSafeArea((next) => {
 
 window.addEventListener('pagehide', (event) => {
   if (event && event.persisted) return;
+  store.flushNow();
   if (safeAreaSub && typeof safeAreaSub.unsubscribe === 'function') safeAreaSub.unsubscribe();
 });
 
@@ -201,6 +203,7 @@ dy.onLifecycleChange((state) => {
   wanted = state && state.scene === 'detail' ? 'detail' : 'feed';
   setAudioPaused(!visible);
   if (!visible) {
+    store.flushNow();
     if (active) active.cancel();
     if (frameId !== null) {
       cancelAnimationFrame(frameId);

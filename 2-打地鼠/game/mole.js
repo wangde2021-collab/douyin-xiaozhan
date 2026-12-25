@@ -53,6 +53,7 @@ export const game = {
   stepTag: 1,
   question: null,
   wrongWords: [],
+  correctWords: [],
 
   score: 0,
   hearts: MAX_HEARTS,
@@ -516,6 +517,7 @@ export function startLevel(level, store) {
   game.hits = 0;
   game.attempts = 0;
   game.wrongWords = [];
+  game.correctWords = [];
   game.timeLeft = game.cfg.timeLimitSec;
   game.lastTickSec = -1;
   game.feverLeft = 0;
@@ -640,7 +642,10 @@ function finishRound(won, reasonText, store) {
   } else {
     playFail();
   }
-  if (store) store.changed();
+  if (store) {
+    if (typeof store.flushNow === 'function') store.flushNow(true);
+    else store.changed();
+  }
 }
 
 export function whackHoleAt(layout, point, store) {
@@ -735,6 +740,9 @@ export function whackHoleAt(layout, point, store) {
     game.hits += 1;
     game.combo += 1;
     game.maxCombo = Math.max(game.maxCombo, game.combo);
+    if (!game.correctWords.some((w) => w.en === slot.word.en)) {
+      game.correctWords.push(slot.word);
+    }
 
     const wasFever = game.feverLeft > 0;
     const isGold = slot.kind === 'gold';

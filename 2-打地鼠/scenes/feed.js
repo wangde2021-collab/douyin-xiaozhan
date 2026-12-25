@@ -178,7 +178,7 @@ export function createFeed(appCtx) {
 
         ctx.font = 'bold 11.5px ' + appCtx.font;
         ctx.fillStyle = '#64748b';
-        ctx.fillText('点击下方「进入详情」可换段位与复习错词', layout.board.cx, cy + 96, cw - 24);
+        ctx.fillText('进入详情页可换段位与复习错词', layout.board.cx, cy + 96, cw - 24);
 
         const bw = Math.min(200, cw - 36);
         const bh = 46;

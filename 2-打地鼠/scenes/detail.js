@@ -329,7 +329,7 @@ function drawResultView(ctx, layout, font, buttons) {
   ctx.fillStyle = '#64748b';
   ctx.fillText(meta.name + ' · 准确率 ' + acc + '% · 最高 ' + game.bestScore, cx, topY + 50, w - 24);
 
-  // 三格战绩卡
+  // 段位进度条卡（展示本路线进度，充实结算卡中部信息）
   const rx = left + 12;
   const rw = w - 24;
   roundRectPath(ctx, rx, topY + 66, rw, 50, 12);
@@ -354,53 +354,121 @@ function drawResultView(ctx, layout, font, buttons) {
     ctx.fillText(cols[i].lbl, colX, topY + 104);
   }
 
-  // 错词速记卡（可点击发音）
+  // 路线段位进度条
+  const tierTotal = Math.max(1, meta.endLevel - meta.startLevel + 1);
+  const tierDone = Math.max(1, Math.min(tierTotal, game.level - meta.startLevel + 1));
+  const tierPct = tierDone / tierTotal;
+  const progY = topY + 124;
+  roundRectPath(ctx, rx, progY, rw, 34, 10);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(36,48,74,0.1)';
+  ctx.stroke();
   ctx.textAlign = 'left';
-  ctx.font = 'bold 12.5px ' + font;
+  ctx.font = 'bold 11.5px ' + font;
   ctx.fillStyle = '#24304a';
-  ctx.fillText('📖 错词速记（点击单行播放英文发音）', rx, topY + 134);
+  ctx.fillText(meta.shortName + '路线进度：第 ' + tierDone + '/' + tierTotal + ' 关', rx + 10, progY + 12, rw - 72);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#ff7a22';
+  ctx.fillText(Math.round(tierPct * 100) + '%', rx + rw - 10, progY + 12);
+  roundRectPath(ctx, rx + 10, progY + 23, rw - 20, 5, 2.5);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fill();
+  roundRectPath(ctx, rx + 10, progY + 23, Math.max(8, (rw - 20) * tierPct), 5, 2.5);
+  ctx.fillStyle = meta.colorHex;
+  ctx.fill();
 
-  let listY = topY + 150;
-  const maxShow = Math.min(4, Math.floor((cardH - 266) / 48));
-  if (game.wrongWords.length === 0) {
-    roundRectPath(ctx, rx, listY, rw, 62, 12);
-    ctx.fillStyle = '#ecfdf5';
-    ctx.fill();
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 15px ' + font;
-    ctx.fillStyle = '#059669';
-    ctx.fillText('✨ 本关零失误！手速与词汇拉满', cx, listY + 31);
-  } else {
-    const shown = game.wrongWords.slice(0, Math.max(1, maxShow));
-    for (let i = 0; i < shown.length; i++) {
-      const item = shown[i];
-      const ry = listY + i * 48;
-      roundRectPath(ctx, rx, ry, rw, 44, 10);
+  // 中部词汇回顾区（错词少或零失误时，顺接本关已答对词汇并支持点击发音，避免中部大片留白）
+  const maxSlots = Math.max(1, Math.floor((cardH - 294) / 46));
+  const wrongShown = game.wrongWords.slice(0, maxSlots);
+  const wrongSet = new Set(game.wrongWords.map((wItem) => wItem.en));
+  const masteredPool = (game.correctWords || []).filter((wItem) => !wrongSet.has(wItem.en));
+  let curY = progY + 48;
+
+  if (wrongShown.length > 0) {
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 12px ' + font;
+    ctx.fillStyle = '#24304a';
+    ctx.fillText('📖 错词速记（点击播放英文发音）', rx, curY);
+    curY += 14;
+    for (let i = 0; i < wrongShown.length; i++) {
+      const item = wrongShown[i];
+      const ry = curY + i * 44;
+      roundRectPath(ctx, rx, ry, rw, 40, 10);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(36,48,74,0.1)';
+      ctx.strokeStyle = 'rgba(225,29,72,0.22)';
       ctx.stroke();
 
       ctx.fillStyle = '#ff8a3d';
       ctx.beginPath();
-      ctx.arc(rx + 18, ry + 22, 11, 0, Math.PI * 2);
+      ctx.arc(rx + 18, ry + 20, 10.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.textAlign = 'center';
-      ctx.font = 'bold 11px ' + font;
+      ctx.font = 'bold 10.5px ' + font;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText('🔊', rx + 18, ry + 22.5);
+      ctx.fillText('🔊', rx + 18, ry + 20.5);
 
       ctx.textAlign = 'left';
       ctx.font = 'bold 13.5px ' + font;
       ctx.fillStyle = '#1e293b';
-      ctx.fillText(item.en + ' ' + (item.ipa || ''), rx + 35, ry + 22, rw * 0.45);
+      ctx.fillText(item.en + ' ' + (item.ipa || ''), rx + 34, ry + 20, rw * 0.45);
 
       ctx.textAlign = 'right';
       ctx.font = 'bold 12px ' + font;
       ctx.fillStyle = '#e11d48';
-      ctx.fillText(item.pos + ' ' + item.fullZh, rx + rw - 10, ry + 22, rw * 0.42);
+      ctx.fillText(item.pos + ' ' + item.fullZh, rx + rw - 10, ry + 20, rw * 0.42);
+      buttons.push({ id: 'speakWord', en: item.en, x: rx, y: ry, w: rw, h: 40 });
+    }
+    curY += wrongShown.length * 44 + 8;
+  } else {
+    roundRectPath(ctx, rx, curY - 4, rw, 36, 10);
+    ctx.fillStyle = '#ecfdf5';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13.5px ' + font;
+    ctx.fillStyle = '#059669';
+    ctx.fillText('✨ 本关零失误！手速与词汇表现超赞', cx, curY + 14);
+    curY += 44;
+  }
 
-      buttons.push({ id: 'speakWord', en: item.en, x: rx, y: ry, w: rw, h: 44 });
+  const remainPx = topY + cardH - 110 - curY;
+  const masteredSlots = Math.floor((remainPx - 16) / 44);
+  if (masteredSlots > 0 && masteredPool.length > 0) {
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 12px ' + font;
+    ctx.fillStyle = '#0f766e';
+    ctx.fillText('✅ 本关答对词汇（点击复习发音）', rx, curY);
+    curY += 14;
+    const shownOk = masteredPool.slice(0, masteredSlots);
+    for (let i = 0; i < shownOk.length; i++) {
+      const item = shownOk[i];
+      const ry = curY + i * 44;
+      roundRectPath(ctx, rx, ry, rw, 40, 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(22,163,74,0.2)';
+      ctx.stroke();
+
+      ctx.fillStyle = '#16a34a';
+      ctx.beginPath();
+      ctx.arc(rx + 18, ry + 20, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 10.5px ' + font;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('🔊', rx + 18, ry + 20.5);
+
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 13.5px ' + font;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillText(item.en + ' ' + (item.ipa || ''), rx + 34, ry + 20, rw * 0.45);
+
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 12px ' + font;
+      ctx.fillStyle = '#15803d';
+      ctx.fillText(item.pos + ' ' + item.fullZh, rx + rw - 10, ry + 20, rw * 0.42);
+      buttons.push({ id: 'speakWord', en: item.en, x: rx, y: ry, w: rw, h: 40 });
     }
   }
 
