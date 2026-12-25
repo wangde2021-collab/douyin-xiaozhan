@@ -25,8 +25,6 @@ import {
   buildStepQuestion,
   getLevelConfig,
   getTierMeta,
-  IDIOMS_START_LEVEL,
-  pickReplacementWord,
   TIERS,
   TOTAL_LEVELS,
   type LevelConfig,
@@ -52,10 +50,19 @@ interface PadNode {
   eliminated: boolean;
 }
 
+interface SavedGameProgress {
+  level: number;
+  stepIndex: number;
+  score: number;
+  words: string[];
+  firstJumpCompleted: boolean;
+}
+
 const PREVIEW_Y = 294;
 const ACTIVE_Y = 468;
 const FROG_PAD_Y = 648;
 const FAST_ANSWER_SEC = 1.5;
+const ROUND_TIME_SEC = 48;
 const RIVER_LEFT = SAFE.left + 8;
 const RIVER_RIGHT = SAFE.right - 8;
 const PAD_EDGE_MARGIN = 76;
@@ -65,12 +72,12 @@ const TIER_DRIFT_SPEED: Record<TierId, number> = {
   cet: 66,
   kaoyan: 84,
   ielts: 100,
-  idioms: 72,
 };
 
 export class GameScene extends Phaser.Scene {
   private dpr = 2;
   private state: GameState = 'PLAYING';
+  private stateBeforeModal: GameState = 'PLAYING';
   private overlay!: GameOverlay;
 
   // 关卡与战绩数据
@@ -80,23 +87,25 @@ export class GameScene extends Phaser.Scene {
   private stepIndex = 0;
   private hearts = MAX_HEARTS;
   private score = 0;
+  private levelStartingScore = 0;
+  private levelStartedAt = 0;
   private combo = 0;
   private maxCombo = 0;
   private correctCount = 0;
   private attemptCount = 0;
   private wrongWords: WordEntry[] = [];
-  private hasStartedFirstTap = false;
+  private hasCompletedFirstJump = false;
   private tierProgress: Record<TierId, number> = {
     school: 1,
     cet: 6,
     kaoyan: 11,
     ielts: 447,
-    idioms: IDIOMS_START_LEVEL,
   };
 
   // 单步限时与荷叶漂流状态
   private stepRemaining = 5;
   private stepDuration = 5;
+  private roundRemaining = ROUND_TIME_SEC;
   private lastTickWhole = -1;
   private activeQuestion!: StepQuestion;
   private activeRowOffset = 0;
@@ -133,10 +142,17 @@ export class GameScene extends Phaser.Scene {
     setMuted(savedMuted);
     const savedBgmMuted = platform.getItem('bgm_muted', false);
     setBgmMuted(savedBgmMuted);
-    const savedLevel = platform.getItem('last_level', 1);
-    this.score = platform.getItem('best_score_session', 0);
+    const savedProgress = platform.getItem<SavedGameProgress | null>('game_progress', null);
+    const savedLevel = savedProgress?.level ?? platform.getItem('last_level', 1);
+    this.score = savedProgress?.score ?? platform.getItem('session_score', 0);
+    this.hasCompletedFirstJump = savedProgress?.firstJumpCompleted ?? false;
     const savedTierProgress = platform.getItem('tier_progress', {} as Partial<Record<TierId, number>>);
-    this.tierProgress = { ...this.tierProgress, ...savedTierProgress };
+    this.tierProgress = {
+      school: Phaser.Math.Clamp(savedTierProgress.school ?? 1, TIERS[0].startLevel, TIERS[0].endLevel),
+      cet: Phaser.Math.Clamp(savedTierProgress.cet ?? 6, TIERS[1].startLevel, TIERS[1].endLevel),
+      kaoyan: Phaser.Math.Clamp(savedTierProgress.kaoyan ?? 11, TIERS[2].startLevel, TIERS[2].endLevel),
+      ielts: Phaser.Math.Clamp(savedTierProgress.ielts ?? 447, TIERS[3].startLevel, TIERS[3].endLevel),
+    };
     this.currentLevel = Math.max(1, Math.min(TOTAL_LEVELS, savedLevel));
 
     this.buildScenicEnvironment();
@@ -153,13 +169,15 @@ export class GameScene extends Phaser.Scene {
         onOpenTierModal: () => {
           unlockAudio();
           if (this.state === 'PLAYING' || this.state === 'ENDED') {
+            this.stateBeforeModal = this.state;
             this.state = 'PAUSED_MODAL';
             this.overlay.openTierModal(this.levelCfg.tier, this.tierProgress);
           }
         },
         onCloseModal: () => {
           unlockAudio();
-          this.state = 'PLAYING';
+          if (this.stateBeforeModal === 'ENDED') this.startLevel(platform.getItem('last_level', this.currentLevel), false);
+          else this.state = this.stateBeforeModal;
         },
         onSelectLevel: (lv) => {
           unlockAudio();
@@ -187,19 +205,19 @@ export class GameScene extends Phaser.Scene {
         },
         onSpeakCurrent: () => {
           unlockAudio();
-          if (this.state === 'PLAYING' && this.levelCfg.tier !== 'idioms' && this.activeQuestion?.mode === 'en2zh') {
+          if (this.state === 'PLAYING' && this.activeQuestion?.mode === 'en2zh') {
             speakWord(this.activeQuestion.target.en);
           }
         },
         onSpeakWord: (en) => {
           unlockAudio();
-          if (this.levelCfg.tier !== 'idioms') speakWord(en);
+          speakWord(en);
         },
         onShare: async () => {
           const tierMeta = getTierMeta(this.levelCfg.tier);
           const res = await platform.share({
-            title: `青蛙过河 · 第${this.currentLevel}关(${tierMeta.shortName})`,
-            text: `我在抖音小站《青蛙过河》闯到第 ${this.currentLevel} 关，拿到 ${this.score} 分，最高连击 x${this.maxCombo}！`,
+            title: `青蛙过河 · ${tierMeta.shortName}第${this.currentLevel - tierMeta.startLevel + 1}关`,
+            text: `我在《青蛙过河》闯到${tierMeta.shortName}第 ${this.currentLevel - tierMeta.startLevel + 1} 关，拿到 ${this.score} 分，最高连击 x${this.maxCombo}！`,
           });
           return { ok: res.ok };
         },
@@ -231,9 +249,7 @@ export class GameScene extends Phaser.Scene {
       if (this.scene.isPaused()) this.scene.resume();
     });
 
-    this.startLevel(this.currentLevel, false);
-    this.state = 'PAUSED_MODAL';
-    this.overlay.openTierModal(this.levelCfg.tier, this.tierProgress, true);
+    this.startLevel(this.currentLevel, false, savedProgress?.level === this.currentLevel ? savedProgress : undefined);
   }
 
   update(time: number, delta: number): void {
@@ -259,7 +275,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.state !== 'PLAYING' && this.state !== 'ANIMATING') return;
 
-    const isIntroFreeze = this.currentLevel === 1 && this.stepIndex === 0 && !this.hasStartedFirstTap;
+    const isIntroFreeze = this.stepIndex === 0 && !this.hasCompletedFirstJump;
     const targetSpeed = isIntroFreeze ? 16 : this.activeRowSpeed;
     this.activeRowOffset += this.activeRowDir * targetSpeed * dt;
     if (this.activeRowOffset >= this.activeMaxOffset) {
@@ -302,10 +318,18 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    this.roundRemaining = Math.max(0, this.roundRemaining - dt);
     this.stepRemaining = Math.max(0, this.stepRemaining - dt);
-    const ratio = this.stepRemaining / this.stepDuration;
+    const remaining = Math.min(this.stepRemaining, this.roundRemaining);
+    const ratio = remaining / this.stepDuration;
     const tone = ratio > 0.5 ? 'safe' : ratio > 0.25 ? 'warn' : 'danger';
-    this.overlay.setTimer(ratio, `${this.stepRemaining.toFixed(1)}s`, tone);
+    this.overlay.setTimer(ratio, `${remaining.toFixed(1)}s`, tone);
+
+    if (this.roundRemaining <= 0) {
+      this.recordWrongWord(this.activeQuestion.target);
+      this.finishLevel(false);
+      return;
+    }
 
     if (this.stepRemaining <= 1.5 && this.stepRemaining > 0) {
       const whole = Math.ceil(this.stepRemaining * 2);
@@ -562,23 +586,33 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private startLevel(level: number, resetScore = false): void {
+  private startLevel(level: number, resetScore = false, resume?: SavedGameProgress): void {
     this.overlay.closeModal();
 
     this.currentLevel = Math.max(1, Math.min(TOTAL_LEVELS, level));
-    platform.setItem('last_level', this.currentLevel);
 
     this.levelCfg = getLevelConfig(this.currentLevel);
     this.tierProgress[this.levelCfg.tier] = this.currentLevel;
     platform.setItem('tier_progress', this.tierProgress);
 
     if (resetScore) this.score = 0;
+    this.levelStartingScore = this.score;
+    this.roundRemaining = ROUND_TIME_SEC;
+    this.hasCompletedFirstJump = resume?.level === this.currentLevel ? Boolean(resume.firstJumpCompleted) : false;
 
     const tierMeta = getTierMeta(this.levelCfg.tier);
     this.renderBiomeBackdrop(tierMeta);
 
     this.levelWords = buildLevelPool(this.levelCfg.tier, this.levelCfg.steps, this.currentLevel);
-    this.stepIndex = 0;
+    if (resume?.level === this.currentLevel && resume.words.length === this.levelWords.length) {
+      const byWord = new Map(this.levelWords.map((word) => [word.en, word]));
+      const savedOrder = resume.words.map((word) => byWord.get(word));
+      if (savedOrder.every((word): word is WordEntry => Boolean(word))) this.levelWords = savedOrder;
+    }
+    this.stepIndex = resume?.level === this.currentLevel
+      ? Phaser.Math.Clamp(Math.floor(resume.stepIndex), 0, this.levelCfg.steps - 1)
+      : 0;
+    this.levelStartedAt = this.time.now;
     this.hearts = MAX_HEARTS;
     this.combo = 0;
     this.maxCombo = 0;
@@ -606,6 +640,19 @@ export class GameScene extends Phaser.Scene {
 
     this.syncHud();
     this.renderStep();
+    this.persistProgress();
+  }
+
+  private persistProgress(level = this.currentLevel, stepIndex = this.stepIndex, words = this.levelWords): void {
+    platform.setItem('last_level', level);
+    platform.setItem('session_score', this.score);
+    platform.setItem('game_progress', {
+      level,
+      stepIndex,
+      score: this.score,
+      words: words.map((word) => word.en),
+      firstJumpCompleted: level === this.currentLevel && this.hasCompletedFirstJump,
+    } satisfies SavedGameProgress);
   }
 
   private syncHud(): void {
@@ -673,6 +720,7 @@ export class GameScene extends Phaser.Scene {
       totalSteps: this.levelCfg.steps,
       padWord,
       combo: this.combo,
+      firstJump: !this.hasCompletedFirstJump,
     });
 
     this.spawnActivePads(tierMeta.padStyle);
@@ -707,18 +755,8 @@ export class GameScene extends Phaser.Scene {
       const isEn = this.activeQuestion.mode === 'zh2en';
       const len = opt.label.length;
       const fontSize = isEn
-        ? len >= 9
-          ? 20
-          : len >= 7
-            ? 23
-            : 26
-        : len >= 7
-          ? 18
-          : len >= 6
-            ? 19
-            : len >= 4
-              ? 22
-              : 26;
+        ? Phaser.Math.Clamp(Math.floor(31 - Math.max(0, len - 5) * 1.15), 22, 31)
+        : Phaser.Math.Clamp(Math.floor(30 - Math.max(0, len - 3) * 1.6), 22, 30);
 
       const label = this.add
         .text(0, -4, opt.label, {
@@ -768,7 +806,6 @@ export class GameScene extends Phaser.Scene {
     if (this.state !== 'PLAYING' || pad.eliminated) return;
 
     unlockAudio();
-    this.hasStartedFirstTap = true;
     this.attemptCount += 1;
 
     const chosen = this.activeQuestion.options[pad.optionIndex];
@@ -782,7 +819,8 @@ export class GameScene extends Phaser.Scene {
   private handleCorrectTap(pad: PadNode): void {
     this.state = 'ANIMATING';
     const elapsed = this.stepDuration - this.stepRemaining;
-    const isFast = elapsed <= FAST_ANSWER_SEC;
+    const isFast = this.hasCompletedFirstJump && elapsed <= FAST_ANSWER_SEC;
+    this.hasCompletedFirstJump = true;
 
     this.correctCount += 1;
     this.combo += 1;
@@ -791,9 +829,10 @@ export class GameScene extends Phaser.Scene {
     const gained = 100 + (this.combo - 1) * 20 + (isFast ? 50 : 0);
     this.score += gained;
     platform.setItem('best_score_session', Math.max(platform.getItem('best_score_session', 0), this.score));
+    platform.setItem('session_score', this.score);
     this.syncHud();
 
-    if (this.levelCfg.tier !== 'idioms') speakWord(this.activeQuestion.target.en);
+    speakWord(this.activeQuestion.target.en);
     playJump();
     playCorrect(this.combo);
     platform.vibrate(18);
@@ -923,6 +962,7 @@ export class GameScene extends Phaser.Scene {
       ease: 'Cubic.easeOut',
       onComplete: () => {
         this.stepIndex += 1;
+        this.persistProgress();
         this.renderStep();
       },
     });
@@ -936,6 +976,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleWrongTap(pad: PadNode): void {
+    this.state = 'ANIMATING';
     pad.eliminated = true;
     pad.bg.disableInteractive();
     this.combo = 0;
@@ -944,6 +985,7 @@ export class GameScene extends Phaser.Scene {
     this.syncHud();
 
     playWrong();
+    this.cameras.main.shake(150, 0.004);
     platform.vibrate(45);
 
     pad.ring.clear();
@@ -951,7 +993,7 @@ export class GameScene extends Phaser.Scene {
     pad.ring.strokeEllipse(0, -4, 176, 116);
     const px = pad.container.x;
     this.spawnSplash(px, ACTIVE_Y + 8, 0xfca5a5, 8);
-    this.showFloatingText(px, ACTIVE_Y - 58, '答错 -1 心', '#fca5a5');
+    this.showFloatingText(px, ACTIVE_Y - 58, '💔 -1', '#fca5a5');
 
     this.tweens.add({
       targets: pad.container,
@@ -962,21 +1004,42 @@ export class GameScene extends Phaser.Scene {
     });
 
     const w = this.activeQuestion.target;
-    const answerReview = w.tier === 'idioms'
-      ? `${w.en} · ${w.characterCount ?? Array.from(w.en).length} 字成语`
-      : `${w.en} = ${w.fullZh}`;
+    const answerReview = `${w.en} = ${w.fullZh}`;
     this.overlay.setFeedback(`记一下：${answerReview}`, 'error');
 
     if (this.hearts <= 0) {
-      this.state = 'ANIMATING';
       const rightPad = this.activePads.find((p) => this.activeQuestion.options[p.optionIndex].isCorrect);
       if (rightPad) {
         rightPad.ring.clear();
         rightPad.ring.lineStyle(5, 0x4ade80, 1);
         rightPad.ring.strokeEllipse(0, -4, 180, 118);
       }
-      this.time.delayedCall(900, () => this.finishLevel(false));
     }
+
+    const startX = this.frog.x;
+    const startY = this.frog.y;
+    this.frog.setTexture('frog_jump');
+    const motion = { t: 0 };
+    gsap.to(motion, {
+      t: 1,
+      duration: 0.42,
+      ease: 'power1.inOut',
+      onUpdate: () => {
+        this.frog.x = Phaser.Math.Linear(startX, px, motion.t);
+        this.frog.y = Phaser.Math.Linear(startY, ACTIVE_Y + 22, motion.t) - Math.sin(motion.t * Math.PI) * 65;
+        this.frog.alpha = 1 - motion.t * 0.7;
+        this.frog.setScale(0.92 - motion.t * 0.42);
+      },
+      onComplete: () => {
+        this.spawnSplash(px, ACTIVE_Y + 15, 0x7dd3fc, 14);
+        if (this.hearts <= 0) {
+          this.time.delayedCall(350, () => this.finishLevel(false));
+        } else {
+          this.frog.setTexture('frog_idle').setPosition(startX, startY).setAlpha(1).setScale(0.92);
+          this.state = 'PLAYING';
+        }
+      },
+    });
   }
 
   private handleStepTimeout(hitEdge = false): void {
@@ -988,14 +1051,13 @@ export class GameScene extends Phaser.Scene {
     this.syncHud();
 
     playWaterFall();
+    this.cameras.main.shake(210, 0.006);
     platform.vibrate(55);
 
     const w = this.activeQuestion.target;
     const padWord = getTierMeta(this.levelCfg.tier).padStyle === 'leaf' ? '荷叶' : '木筏';
     const reason = hitEdge ? `${padWord}碰边落水！` : '超时落水！';
-    const answerReview = w.tier === 'idioms'
-      ? `${w.en}（${w.characterCount ?? Array.from(w.en).length} 字成语）`
-      : `${w.en} = ${w.fullZh}`;
+    const answerReview = `${w.en} = ${w.fullZh}`;
     this.overlay.setFeedback(`${reason} 正解：${answerReview}`, 'error');
 
     if (this.currentPad) {
@@ -1045,10 +1107,6 @@ export class GameScene extends Phaser.Scene {
           this.currentPadRipple.setPosition(SAFE.centerX, FROG_PAD_Y + 4).setAlpha(0.4);
         }
         this.frog.setPosition(SAFE.centerX, this.frogBaseY);
-        if (this.levelCfg.tier !== 'idioms') {
-          const exclude = new Set(this.levelWords.map((x) => x.en));
-          this.levelWords[this.stepIndex] = pickReplacementWord(this.levelCfg.tier, exclude);
-        }
         this.renderStep();
       }
     });
@@ -1111,8 +1169,11 @@ export class GameScene extends Phaser.Scene {
       const nextInTier = Math.min(tierMeta.endLevel, this.currentLevel + 1);
       this.tierProgress[this.levelCfg.tier] = Math.max(this.tierProgress[this.levelCfg.tier] ?? 1, nextInTier);
       platform.setItem('tier_progress', this.tierProgress);
+      if (this.currentLevel < TOTAL_LEVELS) this.persistProgress(this.currentLevel + 1, 0, []);
+      else this.persistProgress(this.currentLevel, this.levelCfg.steps - 1, this.levelWords);
     } else {
       playFail();
+      this.persistProgress(this.currentLevel, 0, this.levelWords);
     }
 
     const accuracy = this.attemptCount > 0 ? Math.round((this.correctCount / this.attemptCount) * 100) : 100;
@@ -1123,9 +1184,10 @@ export class GameScene extends Phaser.Scene {
       won,
       level: this.currentLevel,
       tier: tierMeta,
-      score: this.score,
+      score: this.score - this.levelStartingScore,
       accuracy,
       maxCombo: this.maxCombo,
+      elapsedSeconds: Math.max(1, Math.round((this.time.now - this.levelStartedAt) / 1000)),
       wrongWords: this.wrongWords,
     });
   }

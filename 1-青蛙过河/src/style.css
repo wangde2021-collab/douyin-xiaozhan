@@ -53,6 +53,15 @@ button {
   box-shadow: 0 28px 90px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(174, 236, 255, 0.08);
 }
 
+#stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 56%, rgba(1, 10, 19, 0.08) 66%, rgba(1, 9, 18, 0.48) 82%, #020812 100%);
+}
+
 @media (min-width: 520px) and (min-height: 720px) {
   #stage {
     border: 1px solid rgba(186, 230, 253, 0.16);
@@ -124,6 +133,12 @@ button {
 .game-question-card {
   background: radial-gradient(ellipse at 50% 0%, #fffefa, #fff7e6 76%, #f6e7c7);
   box-shadow: inset 0 1px 0 #fff, inset 0 -3px 12px rgba(145, 96, 32, 0.08);
+}
+
+.game-question-shell,
+.game-timer {
+  position: relative;
+  z-index: 3;
 }
 
 .game-modal-backdrop,

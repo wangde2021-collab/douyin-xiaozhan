@@ -1,8 +1,7 @@
 import fullData from './vocab-full.json';
-import idiomData from './idioms-full.json';
 
-export type TierId = 'school' | 'cet' | 'kaoyan' | 'ielts' | 'idioms';
-export type QuestionMode = 'en2zh' | 'zh2en' | 'idiomFill';
+export type TierId = 'school' | 'cet' | 'kaoyan' | 'ielts';
+export type QuestionMode = 'en2zh' | 'zh2en';
 
 export interface WordEntry {
   en: string;
@@ -12,8 +11,6 @@ export interface WordEntry {
   ipa: string;
   tier: TierId;
   tag?: string; // 单元/课时标签
-  characterCount?: number;
-  sourceUrl?: string;
 }
 
 export interface TierMeta {
@@ -35,9 +32,7 @@ export interface TierMeta {
 }
 
 type CompactRow = [string, string, string, string, string, string];
-type IdiomCompactRow = [string, number, number, string];
 const rawFull = fullData as { kaoyan: CompactRow[]; ielts: CompactRow[] };
-const rawIdioms = idiomData as IdiomCompactRow[];
 
 const w = (
   en: string,
@@ -163,69 +158,42 @@ const IELTS_WORDS: WordEntry[] = rawFull.ielts.map(([en, zh, pos, ipa, fullZh, t
   tier: 'ielts',
   tag,
 }));
-const IDIOM_WORDS: WordEntry[] = rawIdioms.map(([en, characterCount, pageId, tag]) => ({
-  en,
-  zh: en,
-  fullZh: `${characterCount}字成语 · Wiktionary #${pageId}`,
-  pos: '成语',
-  ipa: '',
-  tier: 'idioms',
-  tag,
-  characterCount,
-  sourceUrl: `https://en.wiktionary.org/?curid=${pageId}`,
-}));
-const IDIOM_WORD_SET = new Set(IDIOM_WORDS.map((word) => word.en));
-function isHanCharacter(char: string): boolean {
-  const codePoint = char.codePointAt(0) ?? 0;
-  return (
-    (codePoint >= 0x3400 && codePoint <= 0x4dbf) ||
-    (codePoint >= 0x4e00 && codePoint <= 0x9fff) ||
-    (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
-    (codePoint >= 0x20000 && codePoint <= 0x323af)
-  );
-}
-
-const IDIOM_CHARS_BY_LENGTH = new Map<number, string[]>();
-for (const word of IDIOM_WORDS) {
-  const length = word.characterCount ?? Array.from(word.en).length;
-  const chars = IDIOM_CHARS_BY_LENGTH.get(length) ?? [];
-  chars.push(...Array.from(word.en).filter(isHanCharacter));
-  IDIOM_CHARS_BY_LENGTH.set(length, chars);
-}
-for (const [length, chars] of IDIOM_CHARS_BY_LENGTH) {
-  IDIOM_CHARS_BY_LENGTH.set(length, [...new Set(chars)]);
-}
+export const WORDS_PER_LEVEL = 10;
+const levelCount = (words: WordEntry[]) => Math.ceil(words.length / WORDS_PER_LEVEL);
+export const SCHOOL_START_LEVEL = 1;
+export const SCHOOL_LEVEL_COUNT = levelCount(SCHOOL_WORDS);
+export const CET_START_LEVEL = SCHOOL_START_LEVEL + SCHOOL_LEVEL_COUNT;
+export const CET_LEVEL_COUNT = levelCount(CET_WORDS);
+export const KAOYAN_START_LEVEL = CET_START_LEVEL + CET_LEVEL_COUNT;
+export const KAOYAN_LEVEL_COUNT = levelCount(KAOYAN_WORDS);
+export const KAOYAN_BASE_WORDS = 2500;
+export const KAOYAN_CORE_START_LEVEL = KAOYAN_START_LEVEL + Math.ceil(KAOYAN_BASE_WORDS / WORDS_PER_LEVEL);
+export const IELTS_START_LEVEL = KAOYAN_START_LEVEL + KAOYAN_LEVEL_COUNT;
+export const IELTS_LEVEL_COUNT = levelCount(IELTS_WORDS);
+export const TOTAL_LEVELS = IELTS_START_LEVEL + IELTS_LEVEL_COUNT - 1;
 
 export const VOCAB_BY_TIER: Record<TierId, WordEntry[]> = {
   school: SCHOOL_WORDS,
   cet: CET_WORDS,
   kaoyan: KAOYAN_WORDS,
   ielts: IELTS_WORDS,
-  idioms: IDIOM_WORDS,
 };
-
-export const KAOYAN_START_LEVEL = 11;
-export const KAOYAN_CORE_START_LEVEL = 261; // 2500 基础词之后进入 1856 必考词
-export const IELTS_START_LEVEL = 447;
-export const IDIOMS_START_LEVEL = 810;
-export const IDIOM_LEVEL_COUNT = Math.ceil(IDIOM_WORDS.length / 10);
-export const TOTAL_LEVELS = IDIOMS_START_LEVEL + IDIOM_LEVEL_COUNT - 1;
 
 export const TIERS: TierMeta[] = [
   {
     id: 'school',
     name: '中学浅溪',
     shortName: '中学',
-    subtitle: '初高中基础词 · 45词',
+    subtitle: '从常见词开始 · 逐关练习',
     wordCount: SCHOOL_WORDS.length,
-    startLevel: 1,
-    endLevel: 5,
+    startLevel: SCHOOL_START_LEVEL,
+    endLevel: SCHOOL_START_LEVEL + SCHOOL_LEVEL_COUNT - 1,
     color: 0x22c55e,
     colorHex: '#22c55e',
     padStyle: 'leaf',
-    waterTop: '#0d8a9e',
-    waterMid: '#15a7b4',
-    waterBot: '#095f75',
+    waterTop: '#0b5665',
+    waterMid: '#086979',
+    waterBot: '#073b4e',
     bankGrass: 0x22a648,
     bankRim: 0x86efac,
   },
@@ -233,16 +201,16 @@ export const TIERS: TierMeta[] = [
     id: 'cet',
     name: '四六级长河',
     shortName: '四六级',
-    subtitle: '大学核心词 · 45词',
+    subtitle: '大学核心词汇 · 逐关练习',
     wordCount: CET_WORDS.length,
-    startLevel: 6,
-    endLevel: 10,
+    startLevel: CET_START_LEVEL,
+    endLevel: CET_START_LEVEL + CET_LEVEL_COUNT - 1,
     color: 0x38bdf8,
     colorHex: '#38bdf8',
     padStyle: 'plank',
-    waterTop: '#0e6d8a',
-    waterMid: '#16859b',
-    waterBot: '#0a4760',
+    waterTop: '#0b5067',
+    waterMid: '#0c6074',
+    waterBot: '#08384b',
     bankGrass: 0x2b9348,
     bankRim: 0x7dd3fc,
   },
@@ -250,10 +218,10 @@ export const TIERS: TierMeta[] = [
     id: 'kaoyan',
     name: '考研激流',
     shortName: '考研',
-    subtitle: '完整考研词库 · 4,356词（218课）',
+    subtitle: '基础段接必考段 · 课程顺序闯关',
     wordCount: KAOYAN_WORDS.length,
     startLevel: KAOYAN_START_LEVEL,
-    endLevel: IELTS_START_LEVEL - 1,
+    endLevel: KAOYAN_START_LEVEL + KAOYAN_LEVEL_COUNT - 1,
     color: 0xf59e0b,
     colorHex: '#f59e0b',
     padStyle: 'leaf',
@@ -267,10 +235,10 @@ export const TIERS: TierMeta[] = [
     id: 'ielts',
     name: '雅思深海',
     shortName: '雅思',
-    subtitle: '雅思词汇真经 · 3,627词（182课）',
+    subtitle: '按原课程顺序逐关练习',
     wordCount: IELTS_WORDS.length,
     startLevel: IELTS_START_LEVEL,
-    endLevel: IDIOMS_START_LEVEL - 1,
+    endLevel: IELTS_START_LEVEL + IELTS_LEVEL_COUNT - 1,
     color: 0xc084fc,
     colorHex: '#c084fc',
     padStyle: 'plank',
@@ -279,23 +247,6 @@ export const TIERS: TierMeta[] = [
     waterBot: '#0f2049',
     bankGrass: 0x1b6b58,
     bankRim: 0xd8b4fe,
-  },
-  {
-    id: 'idioms',
-    name: '成语星河',
-    shortName: '成语',
-    subtitle: `Wiktionary成语词形 · ${IDIOM_WORDS.length.toLocaleString()} 条（填字练习）`,
-    wordCount: IDIOM_WORDS.length,
-    startLevel: IDIOMS_START_LEVEL,
-    endLevel: TOTAL_LEVELS,
-    color: 0x34d399,
-    colorHex: '#34d399',
-    padStyle: 'leaf',
-    waterTop: '#123c63',
-    waterMid: '#176d82',
-    waterBot: '#0d3b55',
-    bankGrass: 0x15734e,
-    bankRim: 0x6ee7b7,
   },
 ];
 
@@ -309,52 +260,16 @@ export interface LevelConfig {
 
 export function getLevelConfig(level: number): LevelConfig {
   const lv = Math.max(1, Math.min(TOTAL_LEVELS, level));
-  if (lv <= 5) {
-    return {
-      level: lv,
-      tier: 'school',
-      steps: lv <= 2 ? 5 : 6,
-      options: lv <= 2 ? 2 : 3,
-      timeLimitSec: 5.5,
-    };
-  }
-  if (lv <= 10) {
-    return {
-      level: lv,
-      tier: 'cet',
-      steps: 7,
-      options: 3,
-      timeLimitSec: 5.0,
-    };
-  }
-  if (lv < IELTS_START_LEVEL) {
-    return {
-      level: lv,
-      tier: 'kaoyan',
-      steps: 10,
-      options: 3,
-      timeLimitSec: 4.5,
-    };
-  }
-  if (lv < IDIOMS_START_LEVEL) {
-    return {
-      level: lv,
-      tier: 'ielts',
-      steps: 10,
-      options: 3,
-      timeLimitSec: 4.2,
-    };
-  }
-  const idiomProgress = lv - IDIOMS_START_LEVEL;
-  const idiomWordOffset = idiomProgress * 10;
-  const easyBandEnd = Math.ceil(IDIOM_WORDS.length / 30);
-  const middleBandEnd = Math.ceil((IDIOM_WORDS.length * 2) / 30);
+  const tier = TIERS.find((candidate) => lv >= candidate.startLevel && lv <= candidate.endLevel) ?? TIERS[0];
+  const localIndex = lv - tier.startLevel;
+  const steps = Math.min(WORDS_PER_LEVEL, tier.wordCount - localIndex * WORDS_PER_LEVEL);
+  const timeLimitSec = tier.id === 'school' ? 5.5 : tier.id === 'cet' ? 5 : tier.id === 'kaoyan' ? 4.5 : 4.2;
   return {
     level: lv,
-    tier: 'idioms',
-    steps: Math.min(10, IDIOM_WORDS.length - idiomWordOffset),
-    options: 3,
-    timeLimitSec: idiomProgress < easyBandEnd ? 5.0 : idiomProgress < middleBandEnd ? 4.5 : 4.0,
+    tier: tier.id,
+    steps,
+    options: tier.id === 'school' && localIndex < 2 ? 2 : 3,
+    timeLimitSec,
   };
 }
 
@@ -383,9 +298,7 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-/**
- * 按关卡顺序稳定切片；考研/雅思沿用课程顺序，成语由入门到挑战
- */
+/** 按每关10词稳定切片；考研/雅思沿用原课程顺序 */
 export function buildLevelPool(tier: TierId, count: number, level?: number): WordEntry[] {
   const words = VOCAB_BY_TIER[tier];
   const meta = getTierMeta(tier);
@@ -406,16 +319,8 @@ export function buildLevelPool(tier: TierId, count: number, level?: number): Wor
   }
 
   const indexInTier = Math.max(0, level - meta.startLevel);
-  if (tier === 'idioms') {
-    const start = indexInTier * 10;
-    return shuffle(words.slice(start, start + count));
-  }
-  const startOffset = (indexInTier * count) % words.length;
-  const slice: WordEntry[] = [];
-  for (let i = 0; i < count; i++) {
-    slice.push(words[(startOffset + i) % words.length]);
-  }
-  return shuffle(slice);
+  const startOffset = indexInTier * WORDS_PER_LEVEL;
+  return shuffle(words.slice(startOffset, startOffset + count));
 }
 
 export function pickReplacementWord(tier: TierId, excludeEn: Set<string>): WordEntry {
@@ -427,57 +332,9 @@ export function pickReplacementWord(tier: TierId, excludeEn: Set<string>): WordE
   return words[Math.floor(Math.random() * words.length)];
 }
 
-/**
- * O(1) 高效选干扰项：同词库优先同词性，绝不重复释义或拼写，且长单词(>10字母)不上荷叶
- */
+/** 同词库优先按词性选择干扰项，保证拼写和释义不重复 */
 export function buildStepQuestion(target: WordEntry, optionCount: 2 | 3): StepQuestion {
   const pool = VOCAB_BY_TIER[target.tier];
-  if (target.tier === 'idioms') {
-    const chars = Array.from(target.en);
-    const possibleChars = IDIOM_CHARS_BY_LENGTH.get(target.characterCount ?? chars.length) ?? [];
-    let missingIndex = -1;
-    let answer = '';
-    let masked: string[] = [];
-    let distractors: string[] = [];
-    const missingIndexes = shuffle(
-      chars.map((char, index) => (isHanCharacter(char) ? index : -1)).filter((index) => index >= 0),
-    );
-
-    for (const index of missingIndexes) {
-      const candidateAnswer = chars[index];
-      const candidateMasked = [...chars];
-      candidateMasked[index] = '＿';
-      const candidateDistractors = shuffle(possibleChars)
-        .filter((char) => {
-          if (char === candidateAnswer) return false;
-          const completed = [...candidateMasked];
-          completed[index] = char;
-          return !IDIOM_WORD_SET.has(completed.join(''));
-        })
-        .slice(0, optionCount - 1);
-      if (candidateDistractors.length < optionCount - 1) continue;
-      missingIndex = index;
-      answer = candidateAnswer;
-      masked = candidateMasked;
-      distractors = candidateDistractors;
-      break;
-    }
-
-    if (missingIndex < 0) {
-      throw new Error(`Not enough unique idiom fill options for ${target.en}`);
-    }
-    const stem = masked.join('');
-    return {
-      target,
-      mode: 'idiomFill',
-      promptText: stem,
-      promptSub: `${target.characterCount ?? chars.length} 字成语 · 选择缺字`,
-      options: shuffle([
-        { label: answer, isCorrect: true, word: target },
-        ...distractors.map((char) => ({ label: char, isCorrect: false, word: target })),
-      ]),
-    };
-  }
   const distractors: WordEntry[] = [];
   const usedEn = new Set<string>([target.en.toLowerCase()]);
   const usedZh = new Set<string>([target.zh]);

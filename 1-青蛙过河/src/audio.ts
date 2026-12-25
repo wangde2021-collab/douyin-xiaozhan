@@ -144,10 +144,9 @@ function tickBgm(): void {
 function pickEnglishVoice(): SpeechSynthesisVoice | null {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   if (cachedEnVoice) return cachedEnVoice;
-  const voices = window.speechSynthesis.getVoices();
+  const voices = window.speechSynthesis.getVoices().filter((voice) => voice.localService === true);
   if (!voices.length) return null;
   cachedEnVoice =
-    voices.find((v) => v.lang === 'en-US' && !v.localService) ??
     voices.find((v) => v.lang === 'en-US') ??
     voices.find((v) => v.lang.startsWith('en-')) ??
     null;
@@ -181,13 +180,14 @@ export function speakWord(word: string): void {
   try {
     const synth = window.speechSynthesis;
     synth.cancel();
+    const voice = pickEnglishVoice();
+    if (!voice) return;
     const utter = new SpeechSynthesisUtterance(word);
     utter.lang = 'en-US';
     utter.rate = 0.92;
     utter.pitch = 1.0;
     utter.volume = 1.0;
-    const voice = pickEnglishVoice();
-    if (voice) utter.voice = voice;
+    utter.voice = voice;
     synth.speak(utter);
   } catch {
     /* 容器不支持语音合成时静默降级 */

@@ -1,13 +1,12 @@
 import './style.css';
-import Phaser from 'phaser';
 import { DESIGN_HEIGHT, DESIGN_WIDTH } from './config';
 import { platform } from './platform';
-import { GameScene } from './scenes/GameScene';
 
 async function boot(): Promise<void> {
   await platform.init();
+  const [{ default: Phaser }, { GameScene }] = await Promise.all([import('phaser'), import('./scenes/GameScene')]);
   new Phaser.Game({
-    type: Phaser.AUTO,
+    type: Phaser.CANVAS,
     parent: 'phaser-mount',
     backgroundColor: '#092638',
     scale: {
