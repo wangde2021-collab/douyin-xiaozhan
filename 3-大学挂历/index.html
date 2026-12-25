@@ -9,7 +9,7 @@ body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#0b1e3a;c
 h1{font-size:20px;text-align:center;padding:8px 0 2px}
 .sub{text-align:center;opacity:.75;font-size:13px;margin-bottom:10px}
 #card{border-radius:18px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.45);transition:background .3s}
-#landmark{height:300px;background-size:cover;background-position:center 18%;position:relative}
+#landmark{height:300px;background-size:cover;background-position:center 32%;position:relative}
 #landmark .school{position:absolute;left:0;right:0;top:14px;text-align:center;font-size:34px;font-weight:800;letter-spacing:4px;color:#f5d98b;text-shadow:0 2px 10px rgba(0,0,0,.8)}
 #landmark .theme{position:absolute;left:0;right:0;top:58px;text-align:center;font-size:15px;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.8)}
 #cal{padding:14px 16px 10px}
@@ -42,7 +42,7 @@ h1{font-size:20px;text-align:center;padding:8px 0 2px}
 <div id="app">
 <h1>2027 大学挂历生成器</h1><div class="sub">北京地区 · 选学校，自由组合你的挂历</div>
 <div id="card">
-  <div id="landmark"><div class="school" id="schoolName">北京大学</div><div class="theme" id="themeText">2027 · 考研上岸</div></div>
+  <div id="landmark"></div>
   <div id="cal"><div class="mhead"><span class="year">2027</span><span class="month" id="monthText">1月</span><span id="monthEn" style="opacity:.6">JANUARY</span></div>
   <table id="calTable"></table></div>
   <div id="banner"></div>
@@ -99,8 +99,6 @@ function daysTo(d){const t=new Date(d+'T00:00:00'),n=new Date();n.setHours(0,0,0
 function chips(el,items,key,label){const c=document.getElementById(el);c.innerHTML='';items.forEach((it,i)=>{const b=document.createElement('button');b.className='chip'+(S[key]===i?' on':'');b.textContent=label(it);b.onclick=()=>{S[key]=i;render()};c.appendChild(b)})}
 function render(){
  const sc=SCHOOLS[S.school],th=THEMES[S.theme];
- document.getElementById('schoolName').textContent=sc.name;
- document.getElementById('themeText').textContent=th.text+' · '+sc.land;
  const lm=document.getElementById('landmark');
  lm.style.backgroundImage=sc.img?`url(${sc.img})`:'linear-gradient(160deg,#274b7a,#12294d)';
  document.getElementById('monthText').textContent=(S.month+1)+'月';
