@@ -1,20 +1,18 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="format-detection" content="telephone=no" />
-    <link rel="icon" href="data:," />
-    <meta name="description" content="青蛙过河：中学、四六级、考研与雅思英语词汇闯关" />
-    <title>青蛙过河｜英语词汇闯关</title>
-  </head>
-  <body>
-    <div id="app">
-      <div id="stage">
-        <div id="phaser-mount"></div>
-        <div id="ui-overlay"></div>
-      </div>
-    </div>
-    <script type="module" src="./src/main.ts"></script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="openplay-orientation" content="portrait">
+  <title>青蛙过河 · 单词大冒险</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #03131b; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  </style>
+  <script src="douyin-interact-bridge-sdk.js"></script>
+</head>
+<body>
+  <canvas id="game" aria-label="青蛙过河 · 单词大冒险"></canvas>
+  <script type="module" src="main.js"></script>
+</body>
 </html>
