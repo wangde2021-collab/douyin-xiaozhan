@@ -6,6 +6,7 @@ import {
   pickReplacementWord,
   TIERS,
   TOTAL_LEVELS,
+  VOCAB_BY_TIER,
 } from '../data/vocab.js';
 import {
   playBombBoom,
@@ -78,6 +79,7 @@ export const game = {
   redFlashTimer: 0,
   bombSpawnTimer: 2.6,
   hasTappedOnce: false,
+  roundTapped: false,
   animTime: 0,
 
   holes: Array.from({ length: 9 }, (_, i) => ({
@@ -176,38 +178,43 @@ export function computeLayout(width, height, snapshot, isDetail) {
       botLimit = Math.min(botLimit, a.top - 6);
     }
   }
-  topLimit = Math.max(topLimit, isDetail ? 58 : 50);
-  botLimit = Math.min(botLimit, isDetail ? height - 24 : Math.round(height * 0.815));
+  const isCompactH = height < 640;
+  topLimit = Math.max(topLimit, isDetail ? (isCompactH ? 42 : 58) : (isCompactH ? 38 : 50));
+  botLimit = Math.min(botLimit, isDetail ? height - 20 : Math.round(height * 0.815));
 
-  const hudSpan = centeredSpan(width, safe, avoids, topLimit, topLimit + 132, 14);
+  const hudSpan = centeredSpan(width, safe, avoids, topLimit, topLimit + 132, 12);
   const hudW = Math.min(400, hudSpan.width);
   const hudLeft = hudSpan.cx - hudW * 0.5;
-  const hudTop = topLimit + 4;
+  const hudTop = topLimit + 3;
 
-  const row1H = 34;
-  const barY = hudTop + row1H + 7;
-  const promptY = barY + 18;
-  const promptH = clamp(Math.round(height * 0.095), 72, 86);
+  const row1H = isCompactH ? 30 : 34;
+  const barY = hudTop + row1H + 6;
+  const promptY = barY + (isCompactH ? 15 : 18);
+  const promptH = isCompactH ? 62 : clamp(Math.round(height * 0.095), 72, 86);
 
-  // 3×3 洞口与地鼠区：Feed 下拉拉伸铺至 ~70% 屏幕高度，底部预留约 18% 标题安全区 + 提示横幅
-  const gridTopMin = promptY + promptH + (isDetail ? 48 : 54);
-  const playBot = isDetail ? botLimit - 10 : Math.min(Math.round(height * 0.745), botLimit - 46);
-  const gridBot = Math.max(gridTopMin + 230, playBot);
+  // 3×3 洞口与地鼠区：大屏下探至 ~70% 屏高，320×568 小屏按可用高度自适应缩放避免底部横幅遮挡末排词牌
+  const horizonGap = isCompactH ? 30 : (isDetail ? 48 : 54);
+  const gridTopMin = promptY + promptH + horizonGap;
+  const bannerY = isDetail
+    ? botLimit - 22
+    : Math.min(Math.round(height * 0.805) - (isCompactH ? 12 : 16), botLimit - (isCompactH ? 14 : 18));
+  const bannerClear = isDetail ? 10 : (isCompactH ? 28 : 38);
+  const playBot = isDetail ? botLimit - 10 : Math.min(Math.round(height * 0.745), bannerY - bannerClear);
+  const gridBot = Math.max(gridTopMin + 136, playBot);
   const boardSpan = isDetail
     ? centeredSpan(width, safe, avoids, gridTopMin - 24, gridBot, 14)
     : boardSpanBounds(width, safe, avoids, gridTopMin - 24, botLimit, 12);
   const availW = Math.min(400, boardSpan.width);
-  const colGap = clamp(availW / 3, 92, 130);
-  const rowGap = clamp((gridBot - gridTopMin) / 2.68, 84, 134);
+  const colGap = clamp(availW / 3, 82, 130);
+  const rowGap = clamp((gridBot - gridTopMin) / 2.68, 66, 134);
   const firstRowY = gridTopMin + rowGap * 0.44;
 
   const cols = [boardSpan.cx - colGap, boardSpan.cx, boardSpan.cx + colGap];
   const rows = [firstRowY, firstRowY + rowGap, firstRowY + rowGap * 2];
-  const placardW = clamp(colGap - 4, 88, 114);
-  const placardH = clamp(Math.round(rowGap * 0.34), 36, 42);
-  const holeScale = clamp(colGap / 114, 0.78, 1.0);
-  const horizonY = Math.max(promptY + promptH + 14, firstRowY - 58 * holeScale);
-  const bannerY = isDetail ? botLimit - 24 : Math.min(Math.round(height * 0.805) - 16, Math.max(rows[2] + 64, botLimit - 18));
+  const placardW = clamp(colGap - 4, 78, 114);
+  const placardH = clamp(Math.round(rowGap * 0.36), 30, 42);
+  const holeScale = clamp(Math.min(colGap / 114, rowGap / 90), 0.66, 1.0);
+  const horizonY = Math.max(promptY + promptH + (isCompactH ? 8 : 14), firstRowY - 56 * holeScale);
 
   const centers = [];
   for (let r = 0; r < 3; r++) {
@@ -231,7 +238,7 @@ export function computeLayout(width, height, snapshot, isDetail) {
       left: boardSpan.left,
       right: boardSpan.right,
       top: gridTopMin - 20,
-      bottom: Math.max(gridBot, rows[2] + 28 * holeScale),
+      bottom: Math.min(bannerY - (isCompactH ? 18 : 26), Math.max(gridBot, rows[2] + 24 * holeScale)),
       colGap,
       rowGap,
       placardW,
@@ -511,6 +518,7 @@ export function startLevel(level, store) {
   }
   game.pool = buildLevelPool(game.cfg.tier, game.cfg.steps, game.level);
   game.stepIdx = 0;
+  game.score = 0;
   game.hearts = MAX_HEARTS;
   game.combo = 0;
   game.maxCombo = 0;
@@ -521,6 +529,7 @@ export function startLevel(level, store) {
   game.timeLeft = game.cfg.timeLimitSec;
   game.lastTickSec = -1;
   game.feverLeft = 0;
+  game.roundTapped = false;
   game.ended = false;
   game.won = false;
   game.reasonText = '';
@@ -548,6 +557,47 @@ export function startLevel(level, store) {
   }
   loadStep(true);
   if (store) store.changed();
+}
+
+export function restoreInRound(inRound) {
+  if (!inRound || typeof inRound !== 'object') return false;
+  const lv = typeof inRound.level === 'number' ? clamp(inRound.level, 1, TOTAL_LEVELS) : 0;
+  if (!lv) return false;
+  startLevel(lv, null);
+
+  const tierWords = VOCAB_BY_TIER[game.cfg.tier] || [];
+  const wordMap = new Map();
+  for (let i = 0; i < tierWords.length; i++) {
+    wordMap.set(tierWords[i].en, tierWords[i]);
+  }
+  if (Array.isArray(inRound.poolEn) && inRound.poolEn.length > 0) {
+    const rebuilt = inRound.poolEn.map((en) => wordMap.get(en)).filter(Boolean);
+    if (rebuilt.length >= game.cfg.steps) game.pool = rebuilt.slice(0, game.cfg.steps);
+  }
+  if (typeof inRound.stepIdx === 'number') {
+    game.stepIdx = clamp(Math.floor(inRound.stepIdx), 0, Math.max(0, game.pool.length - 1));
+  }
+  if (typeof inRound.score === 'number' && inRound.score >= 0) game.score = Math.floor(inRound.score);
+  if (typeof inRound.hearts === 'number') game.hearts = clamp(Math.floor(inRound.hearts), 1, MAX_HEARTS);
+  if (typeof inRound.combo === 'number' && inRound.combo >= 0) game.combo = Math.floor(inRound.combo);
+  if (typeof inRound.maxCombo === 'number' && inRound.maxCombo >= 0) game.maxCombo = Math.floor(inRound.maxCombo);
+  if (typeof inRound.hits === 'number' && inRound.hits >= 0) game.hits = Math.floor(inRound.hits);
+  if (typeof inRound.attempts === 'number' && inRound.attempts >= 0) game.attempts = Math.floor(inRound.attempts);
+  if (typeof inRound.timeLeft === 'number' && inRound.timeLeft > 0) {
+    game.timeLeft = clamp(inRound.timeLeft, 1, game.cfg.timeLimitSec + 10);
+  }
+  if (typeof inRound.feverLeft === 'number' && inRound.feverLeft > 0) {
+    game.feverLeft = Math.min(FEVER_DURATION, inRound.feverLeft);
+  }
+  game.roundTapped = Boolean(inRound.roundTapped);
+  if (Array.isArray(inRound.wrongEn)) {
+    game.wrongWords = inRound.wrongEn.map((en) => wordMap.get(en)).filter(Boolean);
+  }
+  if (Array.isArray(inRound.correctEn)) {
+    game.correctWords = inRound.correctEn.map((en) => wordMap.get(en)).filter(Boolean);
+  }
+  loadStep(true);
+  return true;
 }
 
 export function loadStep(instantStart) {
@@ -693,6 +743,7 @@ export function whackHoleAt(layout, point, store) {
   const center = centers[hitIdx];
 
   if (slot.kind === 'bomb') {
+    game.roundTapped = true;
     playBombBoom();
     game.attempts += 1;
     game.combo = 0;
@@ -728,11 +779,13 @@ export function whackHoleAt(layout, point, store) {
     game.feedbackErr = true;
     if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({});
     if (game.hearts <= 0) game.pendingDeathTimer = 0.42;
+    else if (store) store.changed();
     return true;
   }
 
   if (!slot.word || !game.question) return false;
 
+  game.roundTapped = true;
   playWhack();
   game.attempts += 1;
 
@@ -851,28 +904,31 @@ export function whackHoleAt(layout, point, store) {
 
     if (game.hearts <= 0) {
       game.pendingDeathTimer = 0.42;
-    } else if (slot.stepTag === game.stepTag) {
-      const exclude = new Set([target.en]);
-      for (let i = 0; i < game.holes.length; i++) {
-        const hh = game.holes[i];
-        if (hh.word && hh.stepTag === game.stepTag) exclude.add(hh.word.en);
+    } else {
+      if (slot.stepTag === game.stepTag) {
+        const exclude = new Set([target.en]);
+        for (let i = 0; i < game.holes.length; i++) {
+          const hh = game.holes[i];
+          if (hh.word && hh.stepTag === game.stepTag) exclude.add(hh.word.en);
+        }
+        const fresh = pickReplacementWord(game.cfg.tier, exclude);
+        const label =
+          game.question.mode === 'en2zh'
+            ? fresh.zh
+            : fresh.en.length > 11
+              ? fresh.en.slice(0, 10) + '…'
+              : fresh.en;
+        game.pendingRelocates.push({
+          stepTag: game.stepTag,
+          word: fresh,
+          label,
+          isCorrect: false,
+          kind: 'normal',
+          delay: 0.25,
+          avoidHoleIdx: slot.holeIdx,
+        });
       }
-      const fresh = pickReplacementWord(game.cfg.tier, exclude);
-      const label =
-        game.question.mode === 'en2zh'
-          ? fresh.zh
-          : fresh.en.length > 11
-            ? fresh.en.slice(0, 10) + '…'
-            : fresh.en;
-      game.pendingRelocates.push({
-        stepTag: game.stepTag,
-        word: fresh,
-        label,
-        isCorrect: false,
-        kind: 'normal',
-        delay: 0.25,
-        avoidHoleIdx: slot.holeIdx,
-      });
+      if (store) store.changed();
     }
   }
   return true;
@@ -908,7 +964,7 @@ export function tickGame(dt, store, freezeTimers) {
       if (game.pendingDeathTimer <= 0) {
         finishRound(false, '爱心用光啦！', store);
       }
-    } else {
+    } else if (game.roundTapped) {
       game.timeLeft = Math.max(0, game.timeLeft - dt);
       const sec = Math.ceil(game.timeLeft);
       if (sec > 0 && sec <= 10 && sec !== game.lastTickSec) {
@@ -1446,19 +1502,21 @@ export function drawPlayfieldWorld(ctx, layout, font) {
     drawMalletStamp(ctx, mal.hitKind === 'bad');
     ctx.restore();
   } else {
-    const rx = layout.board.right - 22;
-    const ry = layout.bannerY - 26 + Math.sin(game.animTime * 3.4) * 3;
+    const isShort = layout.height < 640;
+    const rx = layout.board.right - (isShort ? 16 : 22);
+    const ry = layout.bannerY - (isShort ? 20 : 26) + Math.sin(game.animTime * 3.4) * 3;
     const rot = 0.32 + Math.sin(game.animTime * 2.1) * 0.06;
     ctx.save();
     ctx.translate(rx, ry);
     ctx.rotate(rot);
-    ctx.scale(0.76, 0.76);
+    ctx.scale(isShort ? 0.56 : 0.76, isShort ? 0.56 : 0.76);
     drawMalletStamp(ctx, false);
     ctx.restore();
   }
 
-  // 5b. Feed 下半部氛围吉祥物（左下角草窝探头眨眼招手小地鼠，纯氛围装饰不挡操作）
-  if (!layout.isDetail && !game.ended) {
+  // 5b. Feed 下半部氛围吉祥物（空间充足时左下角探头挥爪，避免在小屏贴碰末排洞口）
+  const row3Bot = layout.board.centers[6].y + 18 * layout.board.holeScale;
+  if (!layout.isDetail && !game.ended && layout.bannerY - 18 - row3Bot >= 34) {
     const mx = layout.board.left + 32;
     const my = layout.bannerY - 20;
     const wave = Math.sin(game.animTime * 6.2) * 0.34;
@@ -1514,13 +1572,16 @@ export function drawTopHudAndPrompt(ctx, layout, font, isMutedFlag) {
   const { left, top, w, row1H, barY } = layout.hud;
   const meta = getTierMeta(game.cfg.tier);
   const buttons = [];
+  const isNarrow = w < 245;
 
-  // 1. 顶部胶囊行：段位直达（或当前段位） + 分数 + 连击 + 爱心 + 倒计时 + 声音按钮
-  const tierW = clamp(Math.round(w * 0.35), 112, 148);
-  roundRectPath(ctx, left, top + 2, tierW, row1H, 12);
+  // 1. 顶部胶囊行：窄屏自动收窄左右胶囊，给中间「分数 · 爱心 · 时间」留足间距避免重叠
+  const tierW = isNarrow
+    ? clamp(Math.round(w * 0.36), 74, 92)
+    : clamp(Math.round(w * 0.35), 110, 148);
+  roundRectPath(ctx, left, top + 2, tierW, row1H, 11);
   ctx.fillStyle = 'rgba(10, 28, 18, 0.28)';
   ctx.fill();
-  roundRectPath(ctx, left, top, tierW, row1H, 12);
+  roundRectPath(ctx, left, top, tierW, row1H, 11);
   ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.6)';
@@ -1529,78 +1590,80 @@ export function drawTopHudAndPrompt(ctx, layout, font, isMutedFlag) {
 
   ctx.fillStyle = meta.colorHex;
   ctx.beginPath();
-  ctx.arc(left + 12, top + row1H * 0.5, 4.5, 0, Math.PI * 2);
+  ctx.arc(left + (isNarrow ? 9 : 12), top + row1H * 0.5, isNarrow ? 3.8 : 4.5, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = '#1e293b';
-  ctx.font = 'bold 12px ' + font;
+  ctx.font = 'bold ' + (isNarrow ? 10.5 : 12) + 'px ' + font;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   const tierTxt = meta.shortName + '第' + game.level + '关' + (layout.isDetail ? ' ▾' : '');
-  ctx.fillText(tierTxt, left + 22, top + row1H * 0.5, tierW - 28);
+  const tierTextX = left + (isNarrow ? 16 : 22);
+  ctx.fillText(tierTxt, tierTextX, top + row1H * 0.5, tierW - (isNarrow ? 20 : 28));
   if (layout.isDetail) {
-    // 命中区放大到 >= 44px 高度（设计尺寸 >= 88）
     buttons.push({ id: 'tier', x: left, y: top - 5, w: Math.max(tierW, 88), h: 44 });
   }
 
-  // 右侧：静音按钮（>= 44×44 点击区，居中贴合顶栏）
-  const soundW = 36;
+  // 右侧：静音按钮（>= 44×44 点击热区）
+  const soundW = isNarrow ? 30 : 36;
   const soundX = left + w - soundW;
-  roundRectPath(ctx, soundX, top + 2, soundW, row1H, 12);
+  roundRectPath(ctx, soundX, top + 2, soundW, row1H, 11);
   ctx.fillStyle = 'rgba(10, 28, 18, 0.28)';
   ctx.fill();
-  roundRectPath(ctx, soundX, top, soundW, row1H, 12);
+  roundRectPath(ctx, soundX, top, soundW, row1H, 11);
   ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.fillStyle = isMutedFlag ? '#94a3b8' : '#1e293b';
-  ctx.font = 'bold 15px ' + font;
+  ctx.font = 'bold ' + (isNarrow ? 13 : 15) + 'px ' + font;
   ctx.textAlign = 'center';
   ctx.fillText(isMutedFlag ? '🔇' : '🔊', soundX + soundW * 0.5, top + row1H * 0.5 + 1);
   buttons.push({ id: 'mute', x: soundX - 6, y: top - 5, w: 46, h: 44 });
 
-  // 中间状态胶囊：得分 · 爱心 · 时间
-  const statX = left + tierW + 6;
-  const statW = soundX - 6 - statX;
-  roundRectPath(ctx, statX, top + 2, statW, row1H, 12);
+  // 中间状态胶囊：得分 · 爱心 · 时间（全加 maxWidth，小屏自动降字号不重叠）
+  const gapPx = isNarrow ? 4 : 6;
+  const statX = left + tierW + gapPx;
+  const statW = Math.max(76, soundX - gapPx - statX);
+  roundRectPath(ctx, statX, top + 2, statW, row1H, 11);
   ctx.fillStyle = 'rgba(10, 28, 18, 0.28)';
   ctx.fill();
-  roundRectPath(ctx, statX, top, statW, row1H, 12);
-  ctx.fillStyle = game.timeLeft <= 10 ? '#ffe4e6' : '#ffffff';
+  roundRectPath(ctx, statX, top, statW, row1H, 11);
+  ctx.fillStyle = !game.roundTapped ? '#ecfdf5' : game.timeLeft <= 10 ? '#ffe4e6' : '#ffffff';
   ctx.fill();
 
+  const statFs = statW < 106 ? 10 : 12;
   ctx.textAlign = 'center';
-  ctx.font = 'bold 12px ' + font;
+  ctx.font = 'bold ' + statFs + 'px ' + font;
   ctx.fillStyle = '#1e293b';
   const heartsStr = '♥'.repeat(game.hearts) + '♡'.repeat(Math.max(0, MAX_HEARTS - game.hearts));
   const sec = Math.max(0, Math.ceil(game.timeLeft));
   const mm = String(Math.floor(sec / 60)).padStart(2, '0');
   const ss = String(sec % 60).padStart(2, '0');
-  ctx.fillText(game.score + '分', statX + statW * 0.22, top + row1H * 0.5, statW * 0.34);
+  ctx.fillText(game.score + '分', statX + statW * 0.20, top + row1H * 0.5, statW * 0.33);
 
   ctx.fillStyle = '#ef4444';
-  ctx.fillText(heartsStr, statX + statW * 0.54, top + row1H * 0.5 + 0.5);
+  ctx.fillText(heartsStr, statX + statW * 0.52, top + row1H * 0.5 + 0.5, statW * 0.28);
 
-  ctx.fillStyle = sec <= 10 ? '#dc2626' : '#1e293b';
-  ctx.fillText(mm + ':' + ss, statX + statW * 0.83, top + row1H * 0.5, statW * 0.32);
+  ctx.fillStyle = !game.roundTapped ? '#0f766e' : sec <= 10 ? '#dc2626' : '#1e293b';
+  ctx.fillText(mm + ':' + ss, statX + statW * 0.83, top + row1H * 0.5, statW * 0.31);
 
   // 2. 进度条 + 连击狂热徽章
-  const feverBadgeW = 92;
+  const feverBadgeW = isNarrow ? clamp(Math.round(w * 0.39), 76, 92) : 92;
   const trackW = w - feverBadgeW - 8;
-  roundRectPath(ctx, left, barY, trackW, 8, 4);
+  roundRectPath(ctx, left, barY, trackW, 7, 3.5);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
   ctx.fill();
   const pct = clamp(game.stepIdx / Math.max(1, game.cfg.steps), 0, 1);
   if (pct > 0) {
-    roundRectPath(ctx, left, barY, Math.max(8, trackW * pct), 8, 4);
+    roundRectPath(ctx, left, barY, Math.max(8, trackW * pct), 7, 3.5);
     ctx.fillStyle = '#ff9a3c';
     ctx.fill();
   }
 
   const fbX = left + w - feverBadgeW;
-  roundRectPath(ctx, fbX, barY - 4, feverBadgeW, 16, 8);
+  roundRectPath(ctx, fbX, barY - 4, feverBadgeW, 15, 7.5);
   ctx.fillStyle = game.feverLeft > 0 ? '#f59e0b' : 'rgba(255,255,255,0.92)';
   ctx.fill();
-  ctx.font = 'bold 10px ' + font;
+  ctx.font = 'bold ' + (isNarrow ? 9.5 : 10) + 'px ' + font;
   ctx.fillStyle = game.feverLeft > 0 ? '#ffffff' : '#24304a';
   ctx.textAlign = 'center';
   const feverLabel =
@@ -1609,14 +1672,15 @@ export function drawTopHudAndPrompt(ctx, layout, font, isMutedFlag) {
       : game.combo >= 2
         ? '🔥 连击 ×' + game.combo
         : '🔥 3连击狂热×2';
-  ctx.fillText(feverLabel, fbX + feverBadgeW * 0.5, barY + 4.5, feverBadgeW - 6);
+  ctx.fillText(feverLabel, fbX + feverBadgeW * 0.5, barY + 4, feverBadgeW - 6);
 
   // 3. 题目板卡片（清晰醒目的英文/中文提示 + 发音按钮）
   const pr = layout.prompt;
-  roundRectPath(ctx, pr.left, pr.top + 3, pr.w, pr.h, 15);
+  const isCompactPr = pr.h < 68;
+  roundRectPath(ctx, pr.left, pr.top + 3, pr.w, pr.h, 14);
   ctx.fillStyle = 'rgba(10, 28, 18, 0.30)';
   ctx.fill();
-  roundRectPath(ctx, pr.left, pr.top, pr.w, pr.h, 15);
+  roundRectPath(ctx, pr.left, pr.top, pr.w, pr.h, 14);
   ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.85)';
@@ -1630,61 +1694,70 @@ export function drawTopHudAndPrompt(ctx, layout, font, isMutedFlag) {
 
   const q = game.question;
   if (q) {
+    const topLineY = pr.top + (isCompactPr ? 11 : 14);
+    const midLineY = pr.top + Math.round(pr.h * 0.50);
+    const botLineY = pr.top + pr.h - (isCompactPr ? 10 : 14);
+
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = 'bold 11px ' + font;
-    ctx.fillStyle = '#ea580c';
-    ctx.fillText('第 ' + (game.stepIdx + 1) + '/' + game.cfg.steps + ' 轮 · 快准狠！', pr.left + 14, pr.top + 14);
+    ctx.font = 'bold ' + (isCompactPr ? 10 : 11) + 'px ' + font;
+    ctx.fillStyle = game.roundTapped ? '#ea580c' : '#0f766e';
+    const roundTitle = game.roundTapped
+      ? '第 ' + (game.stepIdx + 1) + '/' + game.cfg.steps + ' 轮 · 快准狠！'
+      : '第 ' + (game.stepIdx + 1) + '/' + game.cfg.steps + ' 轮 · 首击后计时';
+    ctx.fillText(roundTitle, pr.left + 13, topLineY, pr.w * 0.58);
 
     if (q.target.tag) {
       ctx.font = 'bold 10px ' + font;
       ctx.fillStyle = '#7c8599';
       ctx.textAlign = 'right';
-      ctx.fillText(q.target.tag, pr.left + pr.w - 12, pr.top + 14, pr.w * 0.44);
+      ctx.fillText(q.target.tag, pr.left + pr.w - 10, topLineY, pr.w * 0.34);
     }
 
     const isEn2Zh = q.mode === 'en2zh';
-    const speakW = isEn2Zh ? 62 : 0;
-    const textAvail = pr.w - 26 - (speakW > 0 ? speakW + 8 : 0);
+    const speakW = isEn2Zh ? (isNarrow ? 54 : 62) : 0;
+    const textAvail = pr.w - 24 - (speakW > 0 ? speakW + 8 : 0);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#1e293b';
-    ctx.font = 'bold 15px ' + font;
+    ctx.font = 'bold ' + (isCompactPr ? 13 : 15) + 'px ' + font;
     const prefix = isEn2Zh ? '只敲：' : '只敲英文：';
-    ctx.fillText(prefix, pr.left + 14, pr.top + 38);
+    ctx.fillText(prefix, pr.left + 13, midLineY);
     const pwPx = ctx.measureText(prefix).width;
 
     const tLen = q.promptText.length;
-    const targetFs = tLen > 12 ? 17 : tLen > 8 ? 20 : 22;
+    const baseFs = isCompactPr ? 19 : 22;
+    const targetFs = tLen > 12 ? baseFs - 5 : tLen > 8 ? baseFs - 2 : baseFs;
     ctx.font = 'bold ' + targetFs + 'px ' + font;
     ctx.fillStyle = '#ff6d1a';
-    ctx.fillText(q.promptText, pr.left + 14 + pwPx, pr.top + 37, Math.max(80, textAvail - pwPx));
+    ctx.fillText(q.promptText, pr.left + 13 + pwPx, midLineY - 0.5, Math.max(70, textAvail - pwPx));
 
     if (isEn2Zh) {
       const spX = pr.left + pr.w - speakW - 10;
-      const spY = pr.top + 25;
-      roundRectPath(ctx, spX, spY + 2, speakW, 28, 14);
+      const spH = isCompactPr ? 24 : 28;
+      const spY = midLineY - spH * 0.5;
+      roundRectPath(ctx, spX, spY + 2, speakW, spH, spH * 0.5);
       ctx.fillStyle = '#c2540c';
       ctx.fill();
-      roundRectPath(ctx, spX, spY, speakW, 28, 14);
+      roundRectPath(ctx, spX, spY, speakW, spH, spH * 0.5);
       ctx.fillStyle = '#ff8a3d';
       ctx.fill();
-      ctx.font = 'bold 12px ' + font;
+      ctx.font = 'bold ' + (isNarrow ? 11 : 12) + 'px ' + font;
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
-      ctx.fillText('🔊 发音', spX + speakW * 0.5, spY + 14);
+      ctx.fillText('🔊 发音', spX + speakW * 0.5, spY + spH * 0.5);
       buttons.push({ id: 'speak', x: spX - 4, y: spY - 8, w: Math.max(speakW + 8, 56), h: 44 });
     }
 
     ctx.textAlign = 'left';
-    ctx.font = 'bold 11px ' + font;
+    ctx.font = 'bold ' + (isCompactPr ? 10 : 11) + 'px ' + font;
     ctx.fillStyle = game.feedbackErr ? '#e11d48' : '#64748b';
     const subLine = game.feedbackMsg
       ? game.feedbackMsg
       : isEn2Zh
         ? q.promptSub + '  ·  👑 金鼠×2+2秒  💣 炸弹别敲'
         : q.promptSub + '  ·  👑 金鼠×2  💣 炸弹别敲';
-    ctx.fillText(subLine, pr.left + 14, pr.top + pr.h - 14, pr.w - 24);
+    ctx.fillText(subLine, pr.left + 13, botLineY, pr.w - 22);
   }
 
   return buttons;

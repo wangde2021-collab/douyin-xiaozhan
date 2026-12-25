@@ -1,5 +1,5 @@
 import { TOTAL_LEVELS } from './data/vocab.js';
-import { game, startLevel } from './game/mole.js';
+import { game, MAX_HEARTS, restoreInRound, startLevel } from './game/mole.js';
 import { initAudio, isMuted, setAudioPaused, setMuted } from './lib/audio.js';
 import { createCloudProgress } from './lib/cloud-progress.js';
 import { pointerToCanvasUV } from './lib/pointer-coordinates.js';
@@ -30,12 +30,35 @@ try {
 } catch (_e) {}
 
 const store = createCloudProgress(
-  () => ({
-    level: game.ended && game.won ? Math.min(TOTAL_LEVELS, game.level + 1) : game.level,
-    bestScore: game.bestScore,
-    tierProgress: game.tierProgress,
-    muted: isMuted(),
-  }),
+  () => {
+    const nextLv = game.ended && game.won ? Math.min(TOTAL_LEVELS, game.level + 1) : game.level;
+    const snap = {
+      level: nextLv,
+      bestScore: game.bestScore,
+      tierProgress: game.tierProgress,
+      muted: isMuted(),
+      inRound: null,
+    };
+    if (!game.ended && (game.roundTapped || game.stepIdx > 0 || game.score > 0 || game.hearts < MAX_HEARTS)) {
+      snap.inRound = {
+        level: game.level,
+        stepIdx: game.stepIdx,
+        score: game.score,
+        hearts: game.hearts,
+        combo: game.combo,
+        maxCombo: game.maxCombo,
+        hits: game.hits,
+        attempts: game.attempts,
+        timeLeft: Math.round(game.timeLeft * 10) / 10,
+        feverLeft: Math.round(game.feverLeft * 10) / 10,
+        roundTapped: Boolean(game.roundTapped),
+        poolEn: game.pool.map((wItem) => wItem.en),
+        wrongEn: game.wrongWords.map((wItem) => wItem.en),
+        correctEn: game.correctWords.map((wItem) => wItem.en),
+      };
+    }
+    return snap;
+  },
   (data) => {
     if (!data || typeof data !== 'object') return;
     if (typeof data.bestScore === 'number' && data.bestScore > game.bestScore) {
@@ -50,9 +73,14 @@ const store = createCloudProgress(
       }
     }
     if (typeof data.muted === 'boolean') setMuted(data.muted);
-    // 若玩家尚在首屏未动手且已有更高保存关卡，无缝续关
-    if (!game.hasTappedOnce && typeof data.level === 'number' && data.level > game.level) {
-      startLevel(data.level, null);
+    // 若玩家尚在首屏未动手，优先恢复同关局内断点，否则跳转到已解锁最高关卡
+    if (!game.hasTappedOnce) {
+      if (data.inRound && typeof data.inRound.level === 'number' && data.inRound.level >= game.level) {
+        if (restoreInRound(data.inRound)) return;
+      }
+      if (typeof data.level === 'number' && data.level > game.level) {
+        startLevel(data.level, null);
+      }
     }
   },
 );
@@ -194,7 +222,7 @@ safeAreaSub = dy.watchSafeArea((next) => {
 
 window.addEventListener('pagehide', (event) => {
   if (event && event.persisted) return;
-  store.flushNow();
+  store.flushNow(Boolean(game.roundTapped && !game.ended));
   if (safeAreaSub && typeof safeAreaSub.unsubscribe === 'function') safeAreaSub.unsubscribe();
 });
 
@@ -203,7 +231,7 @@ dy.onLifecycleChange((state) => {
   wanted = state && state.scene === 'detail' ? 'detail' : 'feed';
   setAudioPaused(!visible);
   if (!visible) {
-    store.flushNow();
+    store.flushNow(Boolean(game.roundTapped && !game.ended));
     if (active) active.cancel();
     if (frameId !== null) {
       cancelAnimationFrame(frameId);

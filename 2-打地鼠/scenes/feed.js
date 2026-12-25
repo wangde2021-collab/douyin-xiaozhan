@@ -115,23 +115,24 @@ export function createFeed(appCtx) {
       drawPlayfieldWorld(ctx, layout, appCtx.font);
       hudButtons = drawTopHudAndPrompt(ctx, layout, appCtx.font, isMuted());
 
-      // Feed 常驻底部玩法提示横幅（紧贴约 18% 安全区上方，填空且一眼看懂规则）
+      // Feed 常驻底部玩法提示横幅（紧贴安全区上方，适配小屏宽度与高度）
       if (!game.ended) {
-        const bw = Math.min(layout.board.right - layout.board.left - 8, 308);
-        const bh = 30;
+        const isSmall = layout.height < 640 || layout.width < 345;
+        const bw = Math.min(layout.board.right - layout.board.left - 4, 308);
+        const bh = isSmall ? 24 : 30;
         const bx = layout.board.cx - bw * 0.5;
         const by = layout.bannerY - bh * 0.5;
-        roundRectPath(ctx, bx, by + 2, bw, bh, 15);
+        roundRectPath(ctx, bx, by + 2, bw, bh, bh * 0.5);
         ctx.fillStyle = 'rgba(4, 18, 10, 0.45)';
         ctx.fill();
-        roundRectPath(ctx, bx, by, bw, bh, 15);
+        roundRectPath(ctx, bx, by, bw, bh, bh * 0.5);
         ctx.fillStyle = game.feverLeft > 0 ? 'rgba(180, 83, 9, 0.92)' : 'rgba(9, 34, 20, 0.88)';
         ctx.fill();
         ctx.strokeStyle = game.feverLeft > 0 ? '#fde047' : 'rgba(251, 191, 36, 0.65)';
         ctx.lineWidth = 1.4;
         ctx.stroke();
 
-        ctx.font = 'bold 12px ' + appCtx.font;
+        ctx.font = 'bold ' + (isSmall ? 10.5 : 12) + 'px ' + appCtx.font;
         ctx.fillStyle = '#fffdf7';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -139,7 +140,7 @@ export function createFeed(appCtx) {
           game.feverLeft > 0
             ? '🔥 狂热连击中 · 全部词牌双倍得分！'
             : '🔨 点对词牌得分 · 👑 金鼠双倍+2秒 · 💣 炸弹别敲';
-        ctx.fillText(tipTxt, layout.board.cx, by + bh * 0.5 + 0.5, bw - 16);
+        ctx.fillText(tipTxt, layout.board.cx, by + bh * 0.5 + 0.5, bw - 14);
       }
 
       // Feed 局终画布内直接结算卡（无全屏暗罩弹窗）
