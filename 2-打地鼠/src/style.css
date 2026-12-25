@@ -16,7 +16,7 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
-  background: #231b15;
+  background: #07140d;
   overflow: hidden;
   touch-action: none;
   -webkit-user-select: none;
@@ -35,7 +35,7 @@ body {
   justify-content: center;
 }
 
-/* 9:16 竖屏舞台，保留星芽学堂暖米色背景与细腻波点纹理 */
+/* 9:16 竖屏舞台：上浅下深森林绿渐变 + 底部压暗，保证抖音底部白字与右侧白图标清晰 */
 #stage {
   position: relative;
   width: min(100vw, calc(100vh * 9 / 16));
@@ -43,8 +43,8 @@ body {
   container-type: size;
   overflow: hidden;
   background:
-    radial-gradient(circle at 88% 4%, rgba(255, 208, 138, 0.42), transparent 34%),
-    linear-gradient(180deg, #fffaf0 0%, #fbf0dc 100%);
+    radial-gradient(circle at 86% 6%, rgba(255, 214, 122, 0.22), transparent 36%),
+    linear-gradient(180deg, #275e3e 0%, #174029 45%, #0c2417 78%, #06130c 100%);
 }
 
 #stage::before {
@@ -52,11 +52,11 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.36;
-  background-image: radial-gradient(rgba(36, 48, 74, 0.16) 1px, transparent 1px);
+  opacity: 0.22;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.24) 1px, transparent 1px);
   background-size: 16px 16px;
-  -webkit-mask-image: linear-gradient(#000, transparent 40%);
-  mask-image: linear-gradient(#000, transparent 40%);
+  -webkit-mask-image: linear-gradient(#000, transparent 42%);
+  mask-image: linear-gradient(#000, transparent 42%);
 }
 
 .nice-scroll::-webkit-scrollbar {

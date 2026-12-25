@@ -148,18 +148,18 @@ export class MoleUI {
 
       <!-- 进度条 + 狂热倍速指示 -->
       <div class="flex items-center gap-[1.8cqw] mb-[1.5cqw]">
-        <div class="flex-1 h-[1.7cqw] rounded-full bg-[#24304a]/10 overflow-hidden">
+        <div class="flex-1 h-[1.7cqw] rounded-full bg-white/20 overflow-hidden shadow-inner">
           <div id="m-progress" class="h-full rounded-full bg-gradient-to-r from-[#ffd08a] to-[#ff8a3d] transition-all duration-300" style="width: 0%"></div>
         </div>
-        <span id="m-fever-badge" class="shrink-0 px-[1.8cqw] py-[0.3cqw] rounded-full bg-white border border-[#24304a]/10 text-[2cqw] font-extrabold text-[#7c8599] whitespace-nowrap transition">🔥 3连击狂热</span>
+        <span id="m-fever-badge" class="shrink-0 px-[1.8cqw] py-[0.3cqw] rounded-full bg-white/95 border border-white/40 text-[2cqw] font-extrabold text-[#24304a] whitespace-nowrap shadow-sm transition">🔥 3连击狂热</span>
       </div>
 
       <!-- 题目卡片（左侧橙色竖条 + 英文单词/音标/发音） -->
-      <div class="relative rounded-[3.6cqw] bg-white border-2 border-[#24304a]/10 shadow-[0_0.9cqw_0_rgba(36,48,74,0.07),0_2cqw_3.5cqw_rgba(36,48,74,0.05)] pl-[3.6cqw] pr-[2.8cqw] py-[1.8cqw] overflow-hidden mb-[1.6cqw]">
+      <div class="relative rounded-[3.6cqw] bg-white border-2 border-white/80 shadow-[0_0.9cqw_0_rgba(6,19,12,0.32),0_2cqw_3.5cqw_rgba(6,19,12,0.24)] pl-[3.6cqw] pr-[2.8cqw] py-[1.8cqw] overflow-hidden mb-[1.6cqw]">
         <div class="absolute left-0 top-0 bottom-0 w-[1.2cqw] bg-gradient-to-b from-[#ffd08a] to-[#ff8a3d]"></div>
 
         <div class="flex items-center justify-between gap-[1.5cqw] mb-[0.4cqw]">
-          <span id="m-kicker" class="text-[2.2cqw] font-black tracking-wide text-[#ff8a3d]">第 1 / 5 轮 · 看准快敲</span>
+          <span id="m-kicker" class="text-[2.2cqw] font-black tracking-wide text-[#ff8a3d]">第 1 / 5 轮 · 快准狠！</span>
           <span id="m-unit-badge" class="text-[2.1cqw] font-bold text-[#7c8599] bg-[#fff4e2] px-[1.8cqw] py-[0.3cqw] rounded-full truncate max-w-[34cqw]">中学高频</span>
         </div>
 
@@ -177,11 +177,11 @@ export class MoleUI {
           </button>
         </div>
 
-        <div id="m-sub" class="text-[2.2cqw] font-bold text-[#7c8599] mt-[0.5cqw]">👑 金地鼠双倍+2秒 · 💣 炸弹别敲 · 敲错扣心</div>
+        <div id="m-sub" class="text-[2.2cqw] font-bold text-[#7c8599] mt-[0.5cqw]">👑 金鼠双倍+2秒 · 💣 炸弹别敲 · 敲错扣心</div>
       </div>
 
       <!-- 草地打地鼠画布区 -->
-      <div class="relative flex-1 min-h-0 rounded-[4.6cqw] overflow-hidden border-2 border-[#7d491c]/30 shadow-[0_2cqw_4.5cqw_rgba(36,48,74,0.2)] bg-[#884f1f]">
+      <div class="relative flex-1 min-h-0 rounded-[4.6cqw] overflow-hidden border-2 border-[#3b2410]/80 shadow-[0_2cqw_4.5cqw_rgba(4,16,10,0.48)] bg-[#143623]">
         <div id="m-canvas-host" class="w-full h-full"></div>
         <!-- 轻提示 Toast -->
         <div id="m-toast" class="pointer-events-none opacity-0 absolute left-1/2 top-[6%] -translate-x-1/2 px-[3.2cqw] py-[1cqw] rounded-full bg-[#24304a]/90 text-white text-[2.5cqw] font-bold shadow-md whitespace-nowrap"></div>

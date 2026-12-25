@@ -33,6 +33,7 @@ import {
   type WordEntry,
 } from '../data/vocab';
 import { MoleUI } from '../ui/MoleUI';
+import { drawMoleSprite, type MoleExpression, type MoleKind } from './MoleSprites';
 
 const LOGICAL_W = 420;
 const LOGICAL_H = 560;
@@ -50,20 +51,18 @@ const STORAGE_PROGRESS = 'mole_tier_progress_v1';
 const FEVER_DURATION = 8.0;
 
 type HolePhase = 'hidden' | 'rumble' | 'rise' | 'up' | 'duck';
-type MoleKind = 'normal' | 'gold' | 'bomb';
-type MoleMood = 'normal' | 'happy' | 'dizzy';
+type MoleMood = 'normal' | 'whacked' | 'dizzy';
 
 interface HoleSlot {
   holeIdx: number;
   x: number;
   y: number;
-  stepTag: number; // marks which step owns this occupant so old waves duck smoothly
+  stepTag: number;
   phase: HolePhase;
   rumbleTimer: number;
-  pop: number; // 0 -> 1
+  pop: number;
   stayTimer: number;
   maxStay: number;
-  respawnCooldown: number;
   squash: number;
   blinkTimer: number;
   blinkDur: number;
@@ -131,6 +130,25 @@ interface RingWave {
   maxLife: number;
 }
 
+interface Petal {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  phase: number;
+  size: number;
+  color: string;
+}
+
+interface Butterfly {
+  x: number;
+  y: number;
+  vx: number;
+  baseY: number;
+  phase: number;
+  color: string;
+}
+
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
   const c3 = c1 + 1;
@@ -173,7 +191,6 @@ export class MoleGame {
   private lastTs = 0;
   private animTime = 0;
 
-  // Game state
   private currentLevel = 1;
   private tierProgress: Record<TierId, number> = {
     school: 1,
@@ -205,6 +222,7 @@ export class MoleGame {
   private shakeTimer = 0;
   private shakeAmp = 0;
   private hitstopTimer = 0;
+  private redFlashTimer = 0;
   private hasTappedOnce = false;
   private bombSpawnTimer = 2.4;
 
@@ -214,6 +232,18 @@ export class MoleGame {
   private particles: Particle[] = [];
   private comics: ComicPop[] = [];
   private rings: RingWave[] = [];
+  private petals: Petal[] = [];
+  private butterflies: Butterfly[] = [];
+
+  private readonly treeSilhouettes = [
+    { x: 34, h: 46, r: 22, pine: false },
+    { x: 78, h: 58, r: 20, pine: true },
+    { x: 132, h: 42, r: 24, pine: false },
+    { x: 192, h: 54, r: 19, pine: true },
+    { x: 256, h: 46, r: 24, pine: false },
+    { x: 318, h: 60, r: 21, pine: true },
+    { x: 382, h: 48, r: 23, pine: false },
+  ];
 
   private readonly daisies = [
     { x: 40, y: 205, s: 0.86 },
@@ -327,6 +357,7 @@ export class MoleGame {
     this.ctx = context;
 
     this.initHoles();
+    this.initAtmosphere();
     this.bindInput();
     this.resizeCanvas();
 
@@ -359,7 +390,6 @@ export class MoleGame {
           pop: 0,
           stayTimer: 0,
           maxStay: 3,
-          respawnCooldown: 0,
           squash: 0,
           blinkTimer: 1.0 + Math.random() * 2.4,
           blinkDur: 0,
@@ -373,6 +403,24 @@ export class MoleGame {
         });
       }
     }
+  }
+
+  private initAtmosphere(): void {
+    const petalColors = ['#fff1f2', '#fef08a', '#fed7aa', '#ffffff'];
+    this.petals = Array.from({ length: 9 }, (_, i) => ({
+      x: Math.random() * LOGICAL_W,
+      y: 120 + Math.random() * 380,
+      vx: 14 + Math.random() * 14,
+      vy: 9 + Math.random() * 10,
+      phase: i * 0.9,
+      size: 2.6 + Math.random() * 2,
+      color: petalColors[i % petalColors.length],
+    }));
+
+    this.butterflies = [
+      { x: 60, y: 175, vx: 22, baseY: 175, phase: 0, color: '#fde047' },
+      { x: 280, y: 222, vx: -18, baseY: 222, phase: 2.1, color: '#fb923c' },
+    ];
   }
 
   private handleResize = (): void => {
@@ -425,6 +473,7 @@ export class MoleGame {
     this.lastTickSec = -1;
     this.feverTimer = 0;
     this.lastFeverHudSec = -1;
+    this.redFlashTimer = 0;
     this.paused = false;
     this.ended = false;
     this.pendingDeathTimer = 0;
@@ -453,7 +502,7 @@ export class MoleGame {
   }
 
   private getStayDuration(isCorrect: boolean, kind: MoleKind): number {
-    if (kind === 'bomb') return 1.55 + Math.random() * 0.45;
+    if (kind === 'bomb') return 1.6 + Math.random() * 0.45;
     const speedFactor = Math.min(0.65, this.currentLevel * 0.015) + (this.feverTimer > 0 ? 0.2 : 0);
     const base = isCorrect ? 3.55 : 2.95;
     return Math.max(1.75, base - speedFactor + Math.random() * 0.55);
@@ -465,11 +514,9 @@ export class MoleGame {
     this.stepTag++;
     const tag = this.stepTag;
 
-    // Clear queued relocates from previous step and tell previous active moles to duck swiftly
     this.pendingRelocates = [];
     for (const h of this.holes) {
       if (h.phase === 'rumble' || h.phase === 'rise' || h.phase === 'up') {
-        // Leave crushed/bonked mole to finish squishing down, speed-duck unhit ones
         if (h.mood === 'normal') {
           h.phase = 'duck';
         }
@@ -487,7 +534,6 @@ export class MoleGame {
       tierName: meta.shortName,
     });
 
-    // Pick randomized burrows, prioritizing completely hidden holes first so wave transitions look seamless!
     const hiddenIndices = this.holes.filter((h) => h.phase === 'hidden').map((h) => h.holeIdx);
     const duckingIndices = this.holes.filter((h) => h.phase !== 'hidden').map((h) => h.holeIdx);
     const shuffleArr = (arr: number[]) => {
@@ -512,7 +558,6 @@ export class MoleGame {
       if (slot.phase === 'hidden') {
         this.spawnIntoHole(slot, tag, opt.word, opt.label, opt.isCorrect, kind, stagger);
       } else {
-        // Hole is still ducking old mole -> queue clean pop right after it ducks!
         this.pendingRelocates.push({
           stepTag: tag,
           word: opt.word,
@@ -575,14 +620,13 @@ export class MoleGame {
   private handleTap(lx: number, ly: number): void {
     this.hasTappedOnce = true;
 
-    // 1. Check active visible moles (normal/gold/bomb)
     let hitSlot: HoleSlot | null = null;
     for (const h of this.holes) {
       if ((h.phase !== 'rise' && h.phase !== 'up') || h.pop < 0.2 || h.mood !== 'normal') {
         continue;
       }
       const inPlacard = Math.abs(lx - h.x) <= 60 && ly >= h.y - 45 && ly <= h.y + 8;
-      const inHead = Math.abs(lx - h.x) <= 44 && ly >= h.y - 82 && ly <= h.y + 12;
+      const inHead = Math.abs(lx - h.x) <= 44 && ly >= h.y - 84 && ly <= h.y + 12;
       if (inPlacard || inHead) {
         hitSlot = h;
         break;
@@ -594,7 +638,6 @@ export class MoleGame {
       return;
     }
 
-    // 2. Empty burrow tap -> lively dust & mallet smash without hurting hearts
     for (const h of this.holes) {
       const dx = (lx - h.x) / 54;
       const dy = (ly - (h.y + 2)) / 28;
@@ -610,7 +653,6 @@ export class MoleGame {
   private onWhackHole(slot: HoleSlot): void {
     if (!this.currentQuestion) return;
 
-    // Bomb mole trap!
     if (slot.kind === 'bomb') {
       playBombBoom();
       this.attempts++;
@@ -620,25 +662,26 @@ export class MoleGame {
 
       slot.mood = 'dizzy';
       slot.flash = 'bad';
-      slot.flashTimer = 0.45;
+      slot.flashTimer = 0.48;
       slot.squash = 1;
       slot.phase = 'duck';
 
       this.triggerMallet(slot.x, slot.y - 42, 'bad');
-      this.hitstopTimer = 0.055;
-      this.shakeTimer = 0.34;
-      this.shakeAmp = 8;
+      this.hitstopTimer = 0.06;
+      this.shakeTimer = 0.36;
+      this.shakeAmp = 8.5;
+      this.redFlashTimer = 0.32;
       this.rings.push({
         x: slot.x,
         y: slot.y - 26,
         r: 14,
-        maxR: 78,
+        maxR: 82,
         color: '#ef4444',
-        life: 0.38,
-        maxLife: 0.38,
+        life: 0.4,
+        maxLife: 0.4,
       });
-      this.spawnParticles(slot.x, slot.y - 34, '#ef4444', 12, 'star');
-      this.spawnParticles(slot.x, slot.y - 30, '#374151', 10, 'clod');
+      this.spawnParticles(slot.x, slot.y - 34, '#ef4444', 14, 'star');
+      this.spawnParticles(slot.x, slot.y - 30, '#374151', 12, 'clod');
       this.comics.push({
         x: slot.x,
         y: slot.y - 74,
@@ -649,7 +692,7 @@ export class MoleGame {
         stroke: '#ffffff',
         life: 0.9,
         maxLife: 0.9,
-        scale: 1.15,
+        scale: 1.2,
       });
 
       platform.vibrate(75);
@@ -683,35 +726,38 @@ export class MoleGame {
         this.timeRemaining = Math.min(this.cfg.timeLimitSec + 10, this.timeRemaining + 2);
       }
 
-      // Trigger FEVER every 3-combo streak if not already in Fever!
       let startedFeverNow = false;
       if (this.combo >= 3 && this.combo % 3 === 0) {
         if (this.feverTimer <= 0) startedFeverNow = true;
         this.feverTimer = FEVER_DURATION;
       }
 
-      slot.mood = 'happy';
+      // Show hilarious dizzy spiral/star eyes when bonked!
+      slot.mood = 'dizzy';
       slot.flash = 'good';
-      slot.flashTimer = 0.32;
+      slot.flashTimer = 0.34;
       slot.squash = 1;
       slot.phase = 'duck';
 
       this.triggerMallet(slot.x, slot.y - 44, isGold ? 'gold' : 'good');
-      this.hitstopTimer = 0.04;
-      this.shakeTimer = isGold || startedFeverNow ? 0.16 : 0.08;
-      this.shakeAmp = isGold ? 4 : 2.5;
+      this.hitstopTimer = 0.045;
+      this.shakeTimer = isGold || startedFeverNow ? 0.18 : 0.1;
+      this.shakeAmp = isGold || startedFeverNow ? 4.5 : 2.8;
 
       this.rings.push({
         x: slot.x,
         y: slot.y - 24,
         r: 14,
-        maxR: isGold ? 74 : 62,
-        color: isGold ? '#f59e0b' : '#22c55e',
-        life: 0.34,
-        maxLife: 0.34,
+        maxR: isGold ? 78 : 64,
+        color: isGold ? '#facc15' : '#4ade80',
+        life: 0.36,
+        maxLife: 0.36,
       });
-      this.spawnParticles(slot.x, slot.y - 36, isGold ? '#facc15' : '#fbbf24', isGold ? 14 : 9, 'star');
-      this.spawnParticles(slot.x, slot.y - 28, '#4ade80', 6, 'circle');
+
+      // Combo-scaled particle burst (denser as combo grows!)
+      const starCount = Math.min(26, 8 + this.combo * 3 + (isGold ? 6 : 0));
+      this.spawnParticles(slot.x, slot.y - 36, isGold ? '#facc15' : '#fbbf24', starCount, 'star');
+      this.spawnParticles(slot.x, slot.y - 28, '#4ade80', 5 + Math.min(6, this.combo), 'circle');
 
       const headline = startedFeverNow
         ? 'FEVER!!'
@@ -726,14 +772,14 @@ export class MoleGame {
       this.comics.push({
         x: slot.x,
         y: slot.y - 72,
-        vy: -40,
+        vy: -42,
         text: headline,
         sub: subTxt,
         color: isGold || startedFeverNow ? '#ea580c' : '#16a34a',
         stroke: '#ffffff',
-        life: 0.82,
-        maxLife: 0.82,
-        scale: isGold || startedFeverNow ? 1.2 : 1.0,
+        life: 0.85,
+        maxLife: 0.85,
+        scale: isGold || startedFeverNow ? 1.24 : 1.04,
       });
 
       if (startedFeverNow) {
@@ -745,7 +791,6 @@ export class MoleGame {
       speakWord(slot.word.en);
       this.ui.setFeedbackError('');
 
-      // Continuous arcade flow: immediately advance step without freezing the arena!
       if (this.stepIdx + 1 >= this.cfg.steps) {
         this.syncHud();
         this.finishLevel(true, '过关！');
@@ -755,7 +800,7 @@ export class MoleGame {
       this.stepIdx++;
       this.loadCurrentStep(false);
     } else {
-      // Wrong word mole
+      // Wrong mole -> red screen flash + deep wrong SFX + dizzy stars
       this.combo = 0;
       this.feverTimer = 0;
       this.hearts = Math.max(0, this.hearts - 1);
@@ -767,24 +812,25 @@ export class MoleGame {
 
       slot.mood = 'dizzy';
       slot.flash = 'bad';
-      slot.flashTimer = 0.45;
+      slot.flashTimer = 0.48;
       slot.squash = 0.95;
       slot.phase = 'duck';
 
       this.triggerMallet(slot.x, slot.y - 44, 'bad');
-      this.hitstopTimer = 0.045;
-      this.shakeTimer = 0.24;
-      this.shakeAmp = 5.5;
+      this.hitstopTimer = 0.05;
+      this.shakeTimer = 0.26;
+      this.shakeAmp = 6;
+      this.redFlashTimer = 0.26;
       this.rings.push({
         x: slot.x,
         y: slot.y - 24,
         r: 12,
-        maxR: 54,
+        maxR: 56,
         color: '#ef4444',
-        life: 0.32,
-        maxLife: 0.32,
+        life: 0.34,
+        maxLife: 0.34,
       });
-      this.spawnParticles(slot.x, slot.y - 30, '#f87171', 8, 'circle');
+      this.spawnParticles(slot.x, slot.y - 30, '#f87171', 10, 'circle');
       this.comics.push({
         x: slot.x,
         y: slot.y - 70,
@@ -793,9 +839,9 @@ export class MoleGame {
         sub: '敲错 ♥-1',
         color: '#dc2626',
         stroke: '#ffffff',
-        life: 0.82,
-        maxLife: 0.82,
-        scale: 1.0,
+        life: 0.85,
+        maxLife: 0.85,
+        scale: 1.05,
       });
 
       playWrong();
@@ -809,7 +855,6 @@ export class MoleGame {
       if (this.hearts <= 0) {
         this.pendingDeathTimer = 0.42;
       } else if (slot.stepTag === this.stepTag) {
-        // Queue replacement decoy mole into another hole so board stays full & energetic
         const exclude = new Set<string>([target.en]);
         for (const h of this.holes) {
           if (h.word && h.stepTag === this.stepTag) exclude.add(h.word.en);
@@ -852,20 +897,20 @@ export class MoleGame {
     shape: 'star' | 'circle' | 'clod',
   ): void {
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
-      const spd = shape === 'clod' ? 35 + Math.random() * 65 : 55 + Math.random() * 110;
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.55;
+      const spd = shape === 'clod' ? 35 + Math.random() * 65 : 65 + Math.random() * 125;
       this.particles.push({
         x,
         y,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 45,
-        r: shape === 'star' ? 5.5 + Math.random() * 3.5 : 3 + Math.random() * 3,
-        life: 0.42 + Math.random() * 0.25,
-        maxLife: 0.65,
+        vy: Math.sin(ang) * spd - 50,
+        r: shape === 'star' ? 5.5 + Math.random() * 4 : 3 + Math.random() * 3,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
         color,
         shape,
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 12,
+        vrot: (Math.random() - 0.5) * 14,
       });
     }
   }
@@ -924,9 +969,24 @@ export class MoleGame {
   private update(dt: number): void {
     this.animTime += dt;
 
+    // Update ambient 2.5D petals & butterflies
+    for (const pt of this.petals) {
+      pt.x += (pt.vx + Math.sin(this.animTime * 2 + pt.phase) * 8) * dt;
+      pt.y += pt.vy * dt;
+      if (pt.x > LOGICAL_W + 16) pt.x = -14;
+      if (pt.y > LOGICAL_H - 12) pt.y = 120;
+    }
+    for (const bf of this.butterflies) {
+      bf.x += bf.vx * dt;
+      bf.y = bf.baseY + Math.sin(this.animTime * 3.5 + bf.phase) * 14;
+      if (bf.vx > 0 && bf.x > LOGICAL_W + 24) bf.x = -24;
+      if (bf.vx < 0 && bf.x < -24) bf.x = LOGICAL_W + 24;
+    }
+
+    if (this.redFlashTimer > 0) this.redFlashTimer = Math.max(0, this.redFlashTimer - dt);
+
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
-      // Still animate particles/mallet cleanly during hitstop; only pause game timers
       this.updateFx(dt);
       return;
     }
@@ -939,7 +999,6 @@ export class MoleGame {
           return;
         }
       } else {
-        // Countdown timer
         const prevSec = Math.ceil(this.timeRemaining);
         this.timeRemaining = Math.max(0, this.timeRemaining - dt);
         const curSec = Math.ceil(this.timeRemaining);
@@ -955,7 +1014,6 @@ export class MoleGame {
           return;
         }
 
-        // Fever timer
         if (this.feverTimer > 0) {
           this.feverTimer = Math.max(0, this.feverTimer - dt);
           const fSec = Math.ceil(this.feverTimer);
@@ -965,7 +1023,6 @@ export class MoleGame {
           }
         }
 
-        // Occasional Trickster Bomb Mole on spare burrows!
         this.bombSpawnTimer -= dt;
         if (this.bombSpawnTimer <= 0) {
           this.bombSpawnTimer = 3.2 + Math.random() * 2.2;
@@ -978,7 +1035,6 @@ export class MoleGame {
         }
       }
 
-      // Process pending relocations into free burrows
       for (let i = this.pendingRelocates.length - 1; i >= 0; i--) {
         const pr = this.pendingRelocates[i];
         if (pr.stepTag !== this.stepTag) {
@@ -1000,11 +1056,9 @@ export class MoleGame {
         }
       }
 
-      // Update each burrow's arcade state machine independently
       for (const h of this.holes) {
         if (h.phase === 'rumble') {
           h.rumbleTimer -= dt;
-          // Emit small dirt puff particles occasionally while rumbling
           if (Math.random() < dt * 18) {
             this.spawnParticles(h.x + (Math.random() - 0.5) * 32, h.y + 4, '#9a6537', 1, 'clod');
           }
@@ -1015,13 +1069,10 @@ export class MoleGame {
           }
         } else if (h.phase === 'rise') {
           h.pop = Math.min(1, h.pop + dt * 7.2);
-          if (h.pop >= 1) {
-            h.phase = 'up';
-          }
+          if (h.pop >= 1) h.phase = 'up';
         } else if (h.phase === 'up') {
           h.stayTimer -= dt;
           if (h.stayTimer <= 0) {
-            // Time's up for this mole — duck and re-emerge in a different hole!
             h.phase = 'duck';
             if (h.stepTag === this.stepTag && h.kind !== 'bomb' && h.word) {
               const nextKind: MoleKind =
@@ -1137,7 +1188,7 @@ export class MoleGame {
 
     this.drawSkyAndMeadow(ctx);
 
-    // Draw 3 rows back-to-front so overlapping depth looks solid
+    // 3 rows back-to-front
     for (let r = 0; r < ROWS.length; r++) {
       for (let c = 0; c < COLS.length; c++) {
         this.drawHoleBack(ctx, this.holes[r * 3 + c]);
@@ -1159,6 +1210,9 @@ export class MoleGame {
       }
     }
 
+    // Butterflies & drifting petals in foreground
+    this.drawAtmosphere(ctx);
+
     // Rings
     for (const rw of this.rings) {
       const alpha = clamp(rw.life / rw.maxLife, 0, 1);
@@ -1172,7 +1226,7 @@ export class MoleGame {
       ctx.restore();
     }
 
-    // Particles (dirt clods, circles, spinning stars)
+    // Particles
     for (const p of this.particles) {
       const alpha = clamp(p.life / p.maxLife, 0, 1);
       ctx.save();
@@ -1193,7 +1247,7 @@ export class MoleGame {
       ctx.restore();
     }
 
-    // Comic impact popups ("POW!", "GOLD ×2!", "FEVER!!")
+    // Comic impact popups
     for (const fl of this.comics) {
       const progress = 1 - fl.life / fl.maxLife;
       const popScale = progress < 0.2 ? 0.7 + (progress / 0.2) * 0.45 : 1.15 - progress * 0.15;
@@ -1220,19 +1274,19 @@ export class MoleGame {
       ctx.restore();
     }
 
-    // Resting or swinging Arcade Mallet
     this.drawMalletSystem(ctx);
 
-    // Arcade cabinet wooden bezel + chasing marquee bulbs on top
+    // Warm sunlight rays + Fever full-screen golden glow + Wrong/Bomb red flash
+    this.drawLightingOverlays(ctx);
+
     this.drawArcadeBezel(ctx);
 
-    // First-play quick cue at bottom before first tap
     if (!this.hasTappedOnce && this.currentLevel === 1 && this.stepIdx === 0) {
       const pulse = 0.88 + Math.sin(this.animTime * 5) * 0.12;
       ctx.save();
       ctx.globalAlpha = pulse;
       drawRoundedRect(ctx, 108, 524, 204, 24, 12);
-      ctx.fillStyle = 'rgba(36, 48, 74, 0.82)';
+      ctx.fillStyle = 'rgba(20, 36, 26, 0.84)';
       ctx.fill();
       ctx.font = '800 12px "PingFang SC","Microsoft YaHei",sans-serif';
       ctx.fillStyle = '#fffaf0';
@@ -1248,93 +1302,138 @@ export class MoleGame {
   private drawSkyAndMeadow(ctx: CanvasRenderingContext2D): void {
     const isFever = this.feverTimer > 0;
 
-    // Sky (shifts to warm sunset gold during Fever Mode!)
-    const sky = ctx.createLinearGradient(0, 0, 0, 195);
+    // 1. Multi-stop sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, 196);
     if (isFever) {
-      sky.addColorStop(0, '#ffd470');
-      sky.addColorStop(0.65, '#ffedb3');
-      sky.addColorStop(1, '#fff8dc');
+      sky.addColorStop(0, '#fbbf24');
+      sky.addColorStop(0.55, '#fde68a');
+      sky.addColorStop(1, '#fef9c3');
     } else {
-      sky.addColorStop(0, '#9be0ff');
-      sky.addColorStop(0.65, '#d8f4ff');
-      sky.addColorStop(1, '#f4fbe8');
+      sky.addColorStop(0, '#7dd3fc');
+      sky.addColorStop(0.58, '#c7ecff');
+      sky.addColorStop(1, '#eefbe6');
     }
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, LOGICAL_W, 200);
+    ctx.fillRect(0, 0, LOGICAL_W, 202);
 
-    // Sun
+    // 2. Glowing Sun
     const sunPulse = Math.sin(this.animTime * 2.2) * 3;
     ctx.save();
-    const sunGlow = ctx.createRadialGradient(356, 56, 12, 356, 56, 48 + sunPulse);
-    sunGlow.addColorStop(0, 'rgba(255, 224, 115, 0.95)');
-    sunGlow.addColorStop(0.55, 'rgba(255, 214, 102, 0.35)');
+    const sunGlow = ctx.createRadialGradient(356, 56, 12, 356, 56, 54 + sunPulse);
+    sunGlow.addColorStop(0, 'rgba(255, 224, 115, 0.96)');
+    sunGlow.addColorStop(0.5, 'rgba(255, 214, 102, 0.35)');
     sunGlow.addColorStop(1, 'rgba(255, 214, 102, 0)');
     ctx.fillStyle = sunGlow;
     ctx.beginPath();
-    ctx.arc(356, 56, 52, 0, Math.PI * 2);
+    ctx.arc(356, 56, 56, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ffd54f';
     ctx.beginPath();
     ctx.arc(356, 56, 20, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ffe57f';
+    ctx.fillStyle = '#fef08a';
     ctx.beginPath();
     ctx.arc(352, 52, 13, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Clouds
-    const c1 = ((this.animTime * 11) % (LOGICAL_W + 120)) - 60;
-    const c2 = ((this.animTime * 7 + 210) % (LOGICAL_W + 120)) - 60;
-    this.drawCloud(ctx, c1, 56, 0.9);
+    // 3. Slow drifting 2.5D clouds
+    const c1 = ((this.animTime * 9) % (LOGICAL_W + 130)) - 65;
+    const c2 = ((this.animTime * 5.5 + 210) % (LOGICAL_W + 130)) - 65;
+    this.drawCloud(ctx, c1, 56, 0.94);
     this.drawCloud(ctx, c2, 88, 0.72);
 
-    // Hills
-    ctx.fillStyle = isFever ? '#c8ea7a' : '#b9e88a';
+    // 4. Far misty mountain/hill layer (2.5D depth #1)
+    ctx.fillStyle = isFever ? '#d4e982' : '#a7deb0';
     ctx.beginPath();
-    ctx.moveTo(0, 185);
-    ctx.quadraticCurveTo(95, 132, 215, 168);
-    ctx.quadraticCurveTo(330, 126, 420, 166);
-    ctx.lineTo(420, 200);
-    ctx.lineTo(0, 200);
+    ctx.moveTo(0, 178);
+    ctx.quadraticCurveTo(85, 116, 195, 154);
+    ctx.quadraticCurveTo(305, 112, 420, 152);
+    ctx.lineTo(420, 196);
+    ctx.lineTo(0, 196);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = isFever ? '#addc60' : '#9fdb6d';
+    // 5. Tree silhouettes behind the fence (2.5D depth #2)
+    for (const tr of this.treeSilhouettes) {
+      const baseY = 176;
+      ctx.fillStyle = isFever ? '#8ec957' : '#6cb967';
+      if (tr.pine) {
+        ctx.beginPath();
+        ctx.moveTo(tr.x, baseY - tr.h);
+        ctx.lineTo(tr.x - tr.r, baseY);
+        ctx.lineTo(tr.x + tr.r, baseY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(tr.x, baseY - tr.h - 10);
+        ctx.lineTo(tr.x - tr.r * 0.75, baseY - 18);
+        ctx.lineTo(tr.x + tr.r * 0.75, baseY - 18);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(tr.x, baseY - tr.h * 0.55, tr.r * 0.85, 0, Math.PI * 2);
+        ctx.arc(tr.x - tr.r * 0.45, baseY - tr.h * 0.35, tr.r * 0.6, 0, Math.PI * 2);
+        ctx.arc(tr.x + tr.r * 0.45, baseY - tr.h * 0.35, tr.r * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 6. Midground sunlit rolling hill (2.5D depth #3)
+    const hillGrad = ctx.createLinearGradient(0, 146, 0, 200);
+    hillGrad.addColorStop(0, isFever ? '#bce867' : '#96db64');
+    hillGrad.addColorStop(1, isFever ? '#9fd34d' : '#7ac84c');
+    ctx.fillStyle = hillGrad;
     ctx.beginPath();
     ctx.moveTo(0, 192);
-    ctx.quadraticCurveTo(130, 148, 250, 178);
+    ctx.quadraticCurveTo(130, 148, 250, 176);
     ctx.quadraticCurveTo(355, 152, 420, 180);
     ctx.lineTo(420, 202);
     ctx.lineTo(0, 202);
     ctx.closePath();
     ctx.fill();
 
-    // Wooden fence
-    ctx.fillStyle = '#e7b97c';
+    // 7. Wooden fence with light/shadow shading
+    ctx.fillStyle = '#cf985a';
     ctx.fillRect(0, 173, LOGICAL_W, 5);
     ctx.fillRect(0, 185, LOGICAL_W, 5);
     for (let fx = 16; fx < LOGICAL_W; fx += 38) {
       drawRoundedRect(ctx, fx, 162, 11, 32, 4);
       ctx.fillStyle = '#f8dcb4';
       ctx.fill();
-      ctx.strokeStyle = '#d39f5e';
+      ctx.strokeStyle = '#b97e3f';
       ctx.lineWidth = 1.2;
       ctx.stroke();
     }
 
-    // Meadow playfield
+    // 8. Rich 2.5D gradient meadow grass
     const grass = ctx.createLinearGradient(0, 190, 0, LOGICAL_H);
-    grass.addColorStop(0, isFever ? '#a4e65d' : '#8dd85c');
-    grass.addColorStop(0.45, isFever ? '#89d449' : '#72c54a');
-    grass.addColorStop(1, '#58ad3a');
+    if (isFever) {
+      grass.addColorStop(0, '#a8e65a');
+      grass.addColorStop(0.5, '#83cf44');
+      grass.addColorStop(1, '#4c9c2c');
+    } else {
+      grass.addColorStop(0, '#90dc5c');
+      grass.addColorStop(0.42, '#6ec346');
+      grass.addColorStop(1, '#44922b');
+    }
     ctx.fillStyle = grass;
     ctx.fillRect(0, 190, LOGICAL_W, LOGICAL_H - 190);
 
-    ctx.fillStyle = '#b4f07a';
-    ctx.fillRect(0, 188, LOGICAL_W, 5);
+    // Sunlit meadow patches for depth
+    ctx.fillStyle = 'rgba(232, 255, 170, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(295, 290, 130, 55, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(115, 440, 110, 48, 0.15, 0, Math.PI * 2);
+    ctx.fill();
 
-    ctx.strokeStyle = '#4e9c33';
+    ctx.fillStyle = '#b7f27a';
+    ctx.fillRect(0, 188, LOGICAL_W, 4);
+
+    ctx.strokeStyle = '#3b8225';
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
     for (const tf of this.tufts) {
@@ -1353,11 +1452,78 @@ export class MoleGame {
     }
   }
 
+  private drawAtmosphere(ctx: CanvasRenderingContext2D): void {
+    // Drifting petals
+    for (const pt of this.petals) {
+      ctx.save();
+      ctx.globalAlpha = 0.78;
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(this.animTime * 2 + pt.phase);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pt.size, pt.size * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Flapping butterflies
+    for (const bf of this.butterflies) {
+      const flap = Math.abs(Math.sin(this.animTime * 13 + bf.phase));
+      ctx.save();
+      ctx.translate(bf.x, bf.y);
+      ctx.scale(bf.vx > 0 ? 1 : -1, 1);
+      ctx.fillStyle = bf.color;
+      ctx.strokeStyle = 'rgba(36, 48, 74, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(-3, -2, 4.5, 3 + flap * 3.5, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(3, -2, 4.5, 3 + flap * 3.5, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawLightingOverlays(ctx: CanvasRenderingContext2D): void {
+    // Warm diagonal sunlight beams from top-right
+    ctx.save();
+    const beam = ctx.createLinearGradient(LOGICAL_W, 0, 90, 420);
+    beam.addColorStop(0, 'rgba(255, 244, 194, 0.17)');
+    beam.addColorStop(0.6, 'rgba(255, 244, 194, 0.04)');
+    beam.addColorStop(1, 'rgba(255, 244, 194, 0)');
+    ctx.fillStyle = beam;
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+    // Fever mode full-screen golden aura!
+    if (this.feverTimer > 0) {
+      const pulse = 0.22 + Math.sin(this.animTime * 10) * 0.08;
+      const aura = ctx.createRadialGradient(
+        LOGICAL_W / 2,
+        LOGICAL_H / 2,
+        120,
+        LOGICAL_W / 2,
+        LOGICAL_H / 2,
+        340,
+      );
+      aura.addColorStop(0, 'rgba(250, 204, 21, 0)');
+      aura.addColorStop(1, `rgba(245, 158, 11, ${pulse})`);
+      ctx.fillStyle = aura;
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+    }
+
+    // Wrong / Bomb red flash overlay!
+    if (this.redFlashTimer > 0) {
+      const a = clamp(this.redFlashTimer / 0.32, 0, 1) * 0.36;
+      ctx.fillStyle = `rgba(239, 68, 68, ${a})`;
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+    }
+    ctx.restore();
+  }
+
   private drawArcadeBezel(ctx: CanvasRenderingContext2D): void {
     const isFever = this.feverTimer > 0;
-    // Wooden cabinet tray inner border
     ctx.save();
-    ctx.strokeStyle = isFever ? '#f59e0b' : '#9c5a24';
+    ctx.strokeStyle = isFever ? '#f59e0b' : '#7c4519';
     ctx.lineWidth = 12;
     ctx.strokeRect(0, 0, LOGICAL_W, LOGICAL_H);
 
@@ -1365,9 +1531,8 @@ export class MoleGame {
     ctx.lineWidth = 3;
     ctx.strokeRect(6, 6, LOGICAL_W - 12, LOGICAL_H - 12);
 
-    // Top arcade marquee bar with 9 glowing lights!
     drawRoundedRect(ctx, 74, 6, 272, 24, 12);
-    ctx.fillStyle = isFever ? '#dc2626' : '#6c3b1b';
+    ctx.fillStyle = isFever ? '#dc2626' : '#5b3114';
     ctx.fill();
     ctx.strokeStyle = isFever ? '#fde047' : '#eab676';
     ctx.lineWidth = 2;
@@ -1386,7 +1551,7 @@ export class MoleGame {
           : '#ffd54f'
         : isFever
           ? '#f97316'
-          : '#9a5b2c';
+          : '#8c5126';
       ctx.fill();
     }
 
@@ -1407,7 +1572,7 @@ export class MoleGame {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(s, s);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
     ctx.beginPath();
     ctx.arc(-18, 4, 13, 0, Math.PI * 2);
     ctx.arc(0, -2, 18, 0, Math.PI * 2);
@@ -1441,27 +1606,36 @@ export class MoleGame {
     const hx = slot.x + rumbleDx;
     const hy = slot.y;
 
-    ctx.fillStyle = 'rgba(42, 95, 26, 0.28)';
+    // Outer ambient grass shadow
+    ctx.fillStyle = 'rgba(24, 62, 16, 0.34)';
     ctx.beginPath();
-    ctx.ellipse(hx, hy + 8, 52, 20, 0, 0, Math.PI * 2);
+    ctx.ellipse(hx, hy + 8.5, 53, 21, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Recessed dirt rim
-    ctx.fillStyle = '#a47041';
+    // Dirt mound rim
+    ctx.fillStyle = '#9a6537';
     ctx.beginPath();
     ctx.ellipse(hx, hy + 4, 48, 17, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Deep dark burrow
-    const holeGrad = ctx.createRadialGradient(hx, hy + 4, 6, hx, hy + 5, 44);
-    holeGrad.addColorStop(0, '#24140a');
-    holeGrad.addColorStop(1, '#4b2f1c');
+    // Deep recessed burrow shadow (ambient occlusion)
+    const holeGrad = ctx.createRadialGradient(hx, hy + 3, 4, hx, hy + 5, 45);
+    holeGrad.addColorStop(0, '#140a04');
+    holeGrad.addColorStop(0.7, '#27150a');
+    holeGrad.addColorStop(1, '#4a2d19');
     ctx.fillStyle = holeGrad;
     ctx.beginPath();
-    ctx.ellipse(hx, hy + 5, 42, 13.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(hx, hy + 5, 42, 13.8, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Shaking dirt clod mound warning right before pop-up!
+    // Mole base drop shadow inside burrow when popped
+    if (slot.pop > 0.1) {
+      ctx.fillStyle = `rgba(10, 5, 2, ${0.42 * slot.pop})`;
+      ctx.beginPath();
+      ctx.ellipse(hx, hy + 6, 32 * slot.pop, 10 * slot.pop, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     if (slot.phase === 'rumble') {
       ctx.fillStyle = slot.kind === 'bomb' ? '#ef4444' : '#b77f4c';
       for (const mx of [-16, 0, 16]) {
@@ -1476,214 +1650,66 @@ export class MoleGame {
     const hx = slot.x;
     const hy = slot.y;
     const p = easeOutBack(clamp(slot.pop, 0, 1));
-    const offsetY = (1 - p) * 80;
+    const offsetY = (1 - p) * 82;
 
-    // Lively bobbing + warning sweat jitter when about to duck!
-    const bob = slot.phase === 'up' && slot.mood === 'normal' ? Math.sin(this.animTime * 7 + slot.holeIdx) * 2.2 : 0;
-    const urgentWarn = slot.phase === 'up' && slot.stayTimer <= 0.7 && slot.mood === 'normal';
-    const warnShake = urgentWarn ? Math.sin(this.animTime * 52) * 2.3 : 0;
+    const bob =
+      slot.phase === 'up' && slot.mood === 'normal'
+        ? Math.sin(this.animTime * 7 + slot.holeIdx) * 2.2
+        : 0;
+    const urgentWarn =
+      (slot.phase === 'up' && slot.stayTimer <= 0.7 && slot.mood === 'normal') ||
+      (slot.phase === 'duck' && slot.mood === 'normal');
+    const warnShake = urgentWarn ? Math.sin(this.animTime * 54) * 2.5 : 0;
+
+    // Select 1 of 3 expressions: peek / dizzy / flee
+    const expr: MoleExpression =
+      slot.mood === 'dizzy' ? 'dizzy' : urgentWarn ? 'flee' : 'peek';
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(hx - 64, hy - 125, 128, 134);
+    ctx.rect(hx - 68, hy - 130, 136, 139);
     ctx.clip();
 
     ctx.translate(hx + warnShake, hy + offsetY + bob);
 
-    const sqX = 1 + slot.squash * 0.22;
-    const sqY = 1 - slot.squash * 0.28;
+    const sqX = 1 + slot.squash * 0.24;
+    const sqY = 1 - slot.squash * 0.3;
     ctx.scale(sqX, sqY);
 
-    const isGold = slot.kind === 'gold';
-    const isBomb = slot.kind === 'bomb';
-
     // Golden sparkle halo behind Gold Mole
-    if (isGold) {
+    if (slot.kind === 'gold') {
       ctx.save();
-      ctx.globalAlpha = 0.45 + Math.sin(this.animTime * 10) * 0.2;
-      const glow = ctx.createRadialGradient(0, -45, 8, 0, -45, 52);
+      ctx.globalAlpha = 0.5 + Math.sin(this.animTime * 10) * 0.22;
+      const glow = ctx.createRadialGradient(0, -45, 8, 0, -45, 56);
       glow.addColorStop(0, '#fef08a');
       glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(0, -45, 52, 0, Math.PI * 2);
+      ctx.arc(0, -45, 56, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // Wiggling Ears
-    const earWiggle = slot.mood === 'normal' ? Math.sin(this.animTime * 9 + slot.holeIdx) * 1.4 : 0;
-    const earOuter = isGold ? '#d97706' : isBomb ? '#4b5563' : '#995c34';
-    const earInner = isGold ? '#fef08a' : isBomb ? '#fca5a5' : '#f5a99c';
-    for (const ex of [-24, 24]) {
-      ctx.fillStyle = earOuter;
-      ctx.beginPath();
-      ctx.arc(ex, -58 + earWiggle, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = earInner;
-      ctx.beginPath();
-      ctx.arc(ex, -58 + earWiggle, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    drawMoleSprite(ctx, slot.kind, expr, slot.blinkDur > 0);
 
-    // Body + head
-    const bodyGrad = ctx.createLinearGradient(0, -68, 0, 18);
-    if (isGold) {
-      bodyGrad.addColorStop(0, '#fde047');
-      bodyGrad.addColorStop(0.55, '#f59e0b');
-      bodyGrad.addColorStop(1, '#b45309');
-    } else if (isBomb) {
-      bodyGrad.addColorStop(0, '#6b7280');
-      bodyGrad.addColorStop(0.55, '#4b5563');
-      bodyGrad.addColorStop(1, '#1f2937');
-    } else {
-      bodyGrad.addColorStop(0, '#c68352');
-      bodyGrad.addColorStop(0.55, '#a7663a');
-      bodyGrad.addColorStop(1, '#7f4825');
-    }
-    ctx.fillStyle = bodyGrad;
-    drawRoundedRect(ctx, -33, -67, 66, 86, 32);
-    ctx.fill();
-    ctx.strokeStyle = isGold ? '#92400e' : isBomb ? '#111827' : '#6c3b1b';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Red danger bandana for Bomb Mole OR Golden Crown for Gold Mole
-    if (isGold) {
-      ctx.fillStyle = '#fde047';
-      ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-14, -64);
-      ctx.lineTo(-17, -79);
-      ctx.lineTo(-6, -71);
-      ctx.lineTo(0, -82);
-      ctx.lineTo(6, -71);
-      ctx.lineTo(17, -79);
-      ctx.lineTo(14, -64);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ef4444';
-      ctx.beginPath();
-      ctx.arc(0, -69, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (isBomb) {
-      ctx.fillStyle = '#ef4444';
-      drawRoundedRect(ctx, -31, -65, 62, 12, 6);
-      ctx.fill();
-      ctx.strokeStyle = '#991b1b';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-
-    // Muzzle patch
-    ctx.fillStyle = isGold ? '#fef9c3' : isBomb ? '#d1d5db' : '#f6dfc2';
-    ctx.beginPath();
-    ctx.ellipse(0, -34, 21, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cheeks
-    ctx.fillStyle = isBomb ? 'rgba(239, 68, 68, 0.55)' : 'rgba(255, 130, 124, 0.55)';
-    ctx.beginPath();
-    ctx.ellipse(-20, -40, 6.5, 4, 0, 0, Math.PI * 2);
-    ctx.ellipse(20, -40, 6.5, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Expressive eyes
-    const lookX = slot.mood === 'normal' ? Math.sin(this.animTime * 2.8 + slot.holeIdx) * 1.4 : 0;
-    if (slot.mood === 'happy') {
-      ctx.strokeStyle = '#24304a';
-      ctx.lineWidth = 2.6;
-      ctx.lineCap = 'round';
-      for (const ex of [-13, 13]) {
-        ctx.beginPath();
-        ctx.arc(ex, -46, 4.5, Math.PI * 1.1, Math.PI * 1.9);
-        ctx.stroke();
-      }
-    } else if (slot.mood === 'dizzy') {
-      ctx.strokeStyle = '#24304a';
-      ctx.lineWidth = 2.5;
-      ctx.lineCap = 'round';
-      for (const ex of [-13, 13]) {
-        ctx.beginPath();
-        ctx.moveTo(ex - 4, -50);
-        ctx.lineTo(ex + 4, -42);
-        ctx.moveTo(ex + 4, -50);
-        ctx.lineTo(ex - 4, -42);
-        ctx.stroke();
-      }
-    } else if (slot.blinkDur > 0) {
-      ctx.strokeStyle = '#24304a';
-      ctx.lineWidth = 2.4;
-      ctx.lineCap = 'round';
-      for (const ex of [-13, 13]) {
-        ctx.beginPath();
-        ctx.moveTo(ex - 4.5, -46);
-        ctx.lineTo(ex + 4.5, -46);
-        ctx.stroke();
-      }
-    } else {
-      for (const ex of [-13, 13]) {
-        ctx.fillStyle = '#1f2937';
-        ctx.beginPath();
-        ctx.arc(ex + lookX, -46, 4.6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(ex + lookX - 1.4, -47.6, 1.7, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Angry brows on Bomb Mole
-    if (isBomb && slot.mood === 'normal') {
-      ctx.strokeStyle = '#111827';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(-19, -52);
-      ctx.lineTo(-8, -49);
-      ctx.moveTo(19, -52);
-      ctx.lineTo(8, -49);
-      ctx.stroke();
-    }
-
-    // Cute nose + grin + tiny tooth
-    ctx.fillStyle = isBomb ? '#dc2626' : '#ef6f73';
-    ctx.beginPath();
-    ctx.ellipse(0, -39, 5.2, 3.6, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = '#6c3b1b';
-    ctx.lineWidth = 1.8;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-5, -33);
-    ctx.quadraticCurveTo(0, -29.5, 5, -33);
-    ctx.stroke();
-
-    // Cute buck tooth
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(-2.2, -31.5, 4.4, 3);
-
-    // Urgent sweat drop when about to duck!
-    if (urgentWarn) {
-      const dropY = -56 + ((this.animTime * 22) % 8);
+    // Sweat drop on fleeing mole
+    if (expr === 'flee') {
+      const dropY = -58 + ((this.animTime * 24) % 9);
       ctx.fillStyle = '#38bdf8';
       ctx.beginPath();
-      ctx.arc(24, dropY, 3.2, 0, Math.PI * 2);
-      ctx.moveTo(21, dropY);
-      ctx.lineTo(24, dropY - 6);
-      ctx.lineTo(27, dropY);
+      ctx.arc(26, dropY, 3.4, 0, Math.PI * 2);
+      ctx.moveTo(22.6, dropY);
+      ctx.lineTo(26, dropY - 6.5);
+      ctx.lineTo(29.4, dropY);
       ctx.fill();
     }
 
-    // Dizzy spinning stars over head when whacked wrong!
-    if (slot.mood === 'dizzy') {
+    // Spinning dizzy stars over bonked mole
+    if (expr === 'dizzy') {
       ctx.fillStyle = '#facc15';
       for (let i = 0; i < 3; i++) {
-        const a = this.animTime * 11 + (i * Math.PI * 2) / 3;
-        this.drawStar(ctx, Math.cos(a) * 18, -71 + Math.sin(a) * 4, 5, 4.5, 2);
+        const a = this.animTime * 12 + (i * Math.PI * 2) / 3;
+        this.drawStar(ctx, Math.cos(a) * 20, -75 + Math.sin(a) * 4.5, 5, 4.8, 2.1);
       }
     }
 
@@ -1697,18 +1723,18 @@ export class MoleGame {
     const hy = slot.y;
 
     ctx.save();
-    ctx.strokeStyle = '#8b5a2f';
+    ctx.strokeStyle = '#7e5028';
     ctx.lineWidth = 4.5;
     ctx.beginPath();
     ctx.ellipse(hx, hy + 6.5, 44, 13.5, 0, 0.1 * Math.PI, 0.9 * Math.PI);
     ctx.stroke();
 
-    ctx.fillStyle = '#6bc047';
+    ctx.fillStyle = '#5bb33b';
     ctx.beginPath();
     ctx.ellipse(hx, hy + 13, 49, 10, 0, 0, Math.PI);
     ctx.fill();
 
-    ctx.fillStyle = '#82d45a';
+    ctx.fillStyle = '#76ca52';
     for (const bx of [-34, -18, 0, 18, 34]) {
       ctx.beginPath();
       ctx.moveTo(hx + bx - 4, hy + 16);
@@ -1722,14 +1748,19 @@ export class MoleGame {
 
   private drawMolePlacard(ctx: CanvasRenderingContext2D, slot: HoleSlot): void {
     const p = easeOutBack(clamp(slot.pop, 0, 1));
-    const offsetY = (1 - p) * 80;
-    const bob = slot.phase === 'up' && slot.mood === 'normal' ? Math.sin(this.animTime * 7 + slot.holeIdx) * 2.2 : 0;
-    const urgentWarn = slot.phase === 'up' && slot.stayTimer <= 0.7 && slot.mood === 'normal';
-    const warnShake = urgentWarn ? Math.sin(this.animTime * 52) * 2.3 : 0;
+    const offsetY = (1 - p) * 82;
+    const bob =
+      slot.phase === 'up' && slot.mood === 'normal'
+        ? Math.sin(this.animTime * 7 + slot.holeIdx) * 2.2
+        : 0;
+    const urgentWarn =
+      (slot.phase === 'up' && slot.stayTimer <= 0.7 && slot.mood === 'normal') ||
+      (slot.phase === 'duck' && slot.mood === 'normal');
+    const warnShake = urgentWarn ? Math.sin(this.animTime * 54) * 2.5 : 0;
     const alpha = clamp((slot.pop - 0.08) / 0.22, 0, 1);
 
-    const w = 112;
-    const h = 38;
+    const w = 114;
+    const h = 39;
     const cx = slot.x + warnShake;
     const cy = slot.y - 18 + offsetY + bob;
     const px = cx - w / 2;
@@ -1738,12 +1769,17 @@ export class MoleGame {
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // Bomb mole holds an actual cartoon round bomb with sparking fuse right in front!
+    // Subtle placard drop shadow for crisp depth
+    ctx.shadowColor = 'rgba(15, 36, 20, 0.34)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 3;
+
     if (slot.kind === 'bomb') {
       drawRoundedRect(ctx, px + 8, py + 3, w - 16, h, 12);
       ctx.fillStyle = '#991b1b';
       ctx.fill();
 
+      ctx.shadowColor = 'transparent';
       drawRoundedRect(ctx, px + 8, py, w - 16, h, 12);
       ctx.fillStyle = '#fef2f2';
       ctx.fill();
@@ -1751,7 +1787,6 @@ export class MoleGame {
       ctx.lineWidth = 2.4;
       ctx.stroke();
 
-      // Fuse spark pulsing
       const sparkR = 3.5 + Math.sin(this.animTime * 28) * 1.5;
       ctx.fillStyle = '#f97316';
       ctx.beginPath();
@@ -1773,19 +1808,23 @@ export class MoleGame {
 
     const isGold = slot.kind === 'gold';
 
-    // Tiny rounded paws gripping placard
-    ctx.fillStyle = isGold ? '#d97706' : '#9e5d33';
+    // Tiny paws gripping placard
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = isGold ? '#d97706' : '#a86437';
     for (const pawX of [cx - 38, cx + 38]) {
       ctx.beginPath();
-      ctx.ellipse(pawX, py + 3, 7.5, 5.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(pawX, py + 3, 7.8, 5.8, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = isGold ? '#92400e' : '#6c3b1b';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = isGold ? '#92400e' : '#5b2e12';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     }
 
     // 3D bottom bevel shadow
-    drawRoundedRect(ctx, px, py + 3, w, h, 12);
+    ctx.shadowColor = 'rgba(15, 36, 20, 0.34)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 3;
+    drawRoundedRect(ctx, px, py + 3.5, w, h, 12);
     ctx.fillStyle =
       slot.flash === 'good'
         ? '#16a34a'
@@ -1793,10 +1832,11 @@ export class MoleGame {
           ? '#dc2626'
           : isGold
             ? '#d97706'
-            : '#d6b88e';
+            : '#c7a479';
     ctx.fill();
 
     // Main placard face
+    ctx.shadowColor = 'transparent';
     drawRoundedRect(ctx, px, py, w, h, 12);
     ctx.fillStyle =
       slot.flash === 'good'
@@ -1814,20 +1854,19 @@ export class MoleGame {
           ? '#ef4444'
           : isGold
             ? '#f59e0b'
-            : '#7d5432';
-    ctx.lineWidth = isGold ? 2.4 : 2;
+            : '#6b4222';
+    ctx.lineWidth = isGold ? 2.5 : 2.2;
     ctx.stroke();
 
-    // Small ×2 badge on top-right of Gold Mole placard
     if (isGold && slot.flash === 'none') {
-      drawRoundedRect(ctx, px + w - 26, py - 8, 28, 14, 7);
+      drawRoundedRect(ctx, px + w - 28, py - 8, 30, 14, 7);
       ctx.fillStyle = '#f59e0b';
       ctx.fill();
       ctx.font = '900 9.5px "Nunito",sans-serif';
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('×2 +2s', px + w - 12, py - 1);
+      ctx.fillText('×2 +2s', px + w - 13, py - 1);
     }
 
     const text = slot.label;
@@ -1838,29 +1877,30 @@ export class MoleGame {
           ? '#b91c1c'
           : isGold
             ? '#92400e'
-            : '#24304a';
+            : '#1e293b';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     const hasCjk = /[\u4e00-\u9fa5]/.test(text);
     if (hasCjk) {
       if (text.length <= 5) {
-        ctx.font = '800 15px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.font = '800 15.5px "PingFang SC","Microsoft YaHei",sans-serif';
         ctx.fillText(text, cx, cy + 0.5, w - 10);
       } else if (text.length <= 7) {
-        ctx.font = '800 13px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.font = '800 13.5px "PingFang SC","Microsoft YaHei",sans-serif';
         ctx.fillText(text, cx, cy + 0.5, w - 8);
       } else {
         const mid = Math.ceil(text.length / 2);
         const l1 = text.slice(0, mid);
         const l2 = text.slice(mid);
-        ctx.font = '800 12px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.font = '800 12.5px "PingFang SC","Microsoft YaHei",sans-serif';
         ctx.fillText(l1, cx, cy - 6.5, w - 10);
         ctx.fillText(l2, cx, cy + 7.5, w - 10);
       }
     } else {
-      const fs = text.length > 9 ? 13 : text.length > 7 ? 15 : 16.5;
-      ctx.font = `800 ${fs}px "Nunito","PingFang SC",sans-serif`;
+      // Large crisp English lettering
+      const fs = text.length > 9 ? 14 : text.length > 7 ? 16 : 18;
+      ctx.font = `900 ${fs}px "Nunito","PingFang SC",sans-serif`;
       ctx.fillText(text, cx, cy + 0.5, w - 10);
     }
 
@@ -1875,16 +1915,13 @@ export class MoleGame {
       let angle = 0.72;
       let scale = 1.08;
       if (t < 0.18) {
-        // Ultra-fast arcade whip down onto head!
         const k = t / 0.18;
         angle = 0.72 + (-0.58 - 0.72) * (k * k);
         scale = 1.15 - k * 0.08;
       } else if (t < 0.42) {
-        // Crisp squash rebound
         const k = (t - 0.18) / 0.24;
         angle = -0.58 + 0.34 * Math.sin(k * Math.PI * 0.5);
       } else {
-        // Hold steady then lift gently back toward idle
         const k = (t - 0.42) / 0.58;
         angle = -0.24 + k * 0.45;
         scale = 1.07 - k * 0.12;
@@ -1893,7 +1930,6 @@ export class MoleGame {
       const pivotX = mal.targetX + 46;
       const pivotY = mal.targetY + 8;
 
-      // Speed swoosh arc during strike!
       if (t < 0.34) {
         ctx.save();
         ctx.globalAlpha = (1 - t / 0.34) * 0.75;
@@ -1910,7 +1946,6 @@ export class MoleGame {
       return;
     }
 
-    // Idle hovering toy mallet ready in bottom-right arcade tray!
     const idleBob = Math.sin(this.animTime * 3.4) * 3.5;
     const idleRot = 0.35 + Math.sin(this.animTime * 2.1) * 0.06;
     this.renderMalletGraphic(ctx, 378, 520 + idleBob, idleRot, 0.82, false);
@@ -1929,7 +1964,6 @@ export class MoleGame {
     ctx.rotate(angle);
     ctx.scale(scale, scale);
 
-    // Handle
     drawRoundedRect(ctx, -50, -5.5, 62, 11, 5.5);
     ctx.fillStyle = '#f5cfa0';
     ctx.fill();
@@ -1937,13 +1971,11 @@ export class MoleGame {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Grip pommel
     drawRoundedRect(ctx, 4, -7.5, 11, 15, 4.5);
     ctx.fillStyle = dangerRed ? '#dc2626' : '#ef4444';
     ctx.fill();
     ctx.stroke();
 
-    // Big 3D chunky toy mallet cylinder head
     drawRoundedRect(ctx, -64, -27, 34, 48, 9);
     const headGrad = ctx.createLinearGradient(-64, -27, -30, 21);
     headGrad.addColorStop(0, '#ef4444');
@@ -1955,7 +1987,6 @@ export class MoleGame {
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // Soft padded cream strike caps
     drawRoundedRect(ctx, -62, -29, 30, 8, 4);
     ctx.fillStyle = '#fef3c7';
     ctx.fill();
@@ -1966,7 +1997,6 @@ export class MoleGame {
     ctx.fill();
     ctx.stroke();
 
-    // Yellow arcade star stripe around center
     ctx.fillStyle = '#facc15';
     ctx.fillRect(-62, -5, 30, 7);
 
