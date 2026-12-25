@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>2027大学挂历生成器·北京</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#0b1e3a;color:#fff;min-height:100vh}
+#app{max-width:480px;margin:0 auto;padding:12px 12px 90px}
+h1{font-size:20px;text-align:center;padding:8px 0 2px}
+.sub{text-align:center;opacity:.75;font-size:13px;margin-bottom:10px}
+#card{border-radius:18px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.45);transition:background .3s}
+#landmark{height:300px;background-size:cover;background-position:center 18%;position:relative}
+#landmark .school{position:absolute;left:0;right:0;top:14px;text-align:center;font-size:34px;font-weight:800;letter-spacing:4px;color:#f5d98b;text-shadow:0 2px 10px rgba(0,0,0,.8)}
+#landmark .theme{position:absolute;left:0;right:0;top:58px;text-align:center;font-size:15px;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.8)}
+#cal{padding:14px 16px 10px}
+#cal .mhead{display:flex;align-items:baseline;gap:10px}
+#cal .year{font-size:30px;font-weight:800}
+#cal .month{font-size:20px;font-weight:700}
+#cal table{width:100%;border-collapse:collapse;text-align:center;margin-top:8px;font-size:15px}
+#cal th{opacity:.7;font-weight:600;padding:4px 0}
+#cal td{padding:5px 0;border-radius:8px}
+#cal td.sun{color:#e0483e}
+#cal td.today{background:#f5d98b;color:#333;font-weight:800}
+#banner{margin:10px 16px 16px;text-align:center;padding:10px;border-radius:999px;background:rgba(0,0,0,.35);font-size:15px}
+#banner b{color:#f5d98b;font-size:18px}
+.sec{margin-top:16px}
+.sec h2{font-size:15px;margin-bottom:8px;opacity:.92}
+.row{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.row::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;padding:9px 14px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);font-size:14px;cursor:pointer;color:#fff}
+.chip.on{background:#f5d98b;color:#333;font-weight:700;border-color:#f5d98b}
+.swatch{flex:0 0 auto;width:42px;height:42px;border-radius:12px;border:2px solid rgba(255,255,255,.35);cursor:pointer}
+.swatch.on{border-color:#f5d98b;transform:scale(1.08)}
+#save{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;width:min(440px,92vw);padding:15px;border:none;border-radius:999px;background:linear-gradient(90deg,#e8b64c,#f5d98b);font-size:17px;font-weight:800;color:#4a3200;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.font-song{font-family:"Songti SC","SimSun",serif}
+.font-kai{font-family:"Kaiti SC","KaiTi",serif}
+.font-hei{font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+.cal-round td{border-radius:999px}
+.cal-grid td{border:1px solid rgba(128,128,128,.35);border-radius:0}
+.cal-min td{padding:3px 0;font-size:13px}
+</style></head><body>
+<div id="app">
+<h1>2027 大学挂历生成器</h1><div class="sub">北京地区 · 选学校，自由组合你的挂历</div>
+<div id="card">
+  <div id="landmark"><div class="school" id="schoolName">北京大学</div><div class="theme" id="themeText">2027 · 考研上岸</div></div>
+  <div id="cal"><div class="mhead"><span class="year">2027</span><span class="month" id="monthText">1月</span><span id="monthEn" style="opacity:.6">JANUARY</span></div>
+  <table id="calTable"></table></div>
+  <div id="banner"></div>
+</div>
+
+<div class="sec"><h2>选学校（北京）</h2><div class="row" id="schools"></div></div>
+<div class="sec"><h2>主题</h2><div class="row" id="themes"></div></div>
+<div class="sec"><h2>月份</h2><div class="row" id="months"></div></div>
+<div class="sec"><h2>底色</h2><div class="row" id="colors"></div></div>
+<div class="sec"><h2>日历样式</h2><div class="row" id="calStyles"></div></div>
+<div class="sec"><h2>文字格式</h2><div class="row" id="fonts"></div></div>
+</div>
+<button id="save">保存我的挂历</button>
+<script>
+const SCHOOLS=[
+ {name:'北京大学',img:'assets/pku.webp',land:'博雅塔·未名湖'},
+ {name:'清华大学',img:'assets/tsinghua.webp',land:'二校门'},
+ {name:'中国人民大学',img:'assets/ruc.webp',land:'明德楼'},
+ {name:'北京外国语大学',img:'assets/bfsu.webp',land:'主楼'},
+ {name:'北京师范大学',img:'',land:'主楼'},
+ {name:'北京航空航天大学',img:'',land:'主楼'},
+ {name:'北京理工大学',img:'',land:'主楼'},
+ {name:'中国农业大学',img:'',land:'校门'},
+ {name:'中央民族大学',img:'',land:'大礼堂'},
+ {name:'北京交通大学',img:'',land:'思源楼'},
+ {name:'北京工业大学',img:'',land:'奥运场馆'},
+ {name:'北京科技大学',img:'',land:'主楼'},
+ {name:'北京化工大学',img:'',land:'校门'},
+ {name:'北京邮电大学',img:'',land:'主楼'},
+ {name:'北京林业大学',img:'',land:'学研中心'},
+ {name:'北京中医药大学',img:'',land:'校门'},
+ {name:'中国传媒大学',img:'',land:'钢琴湖'},
+ {name:'中央财经大学',img:'',land:'主教楼'},
+ {name:'对外经济贸易大学',img:'',land:'诚信楼'},
+ {name:'外交学院',img:'',land:'校门'},
+ {name:'中国政法大学',img:'',land:'校门'},
+ {name:'华北电力大学',img:'',land:'主楼'},
+ {name:'中国矿业大学（北京）',img:'',land:'井架·银杏'},
+ {name:'中国石油大学（北京）',img:'',land:'校门'},
+ {name:'中国地质大学（北京）',img:'',land:'校门'},
+ {name:'中国公安大学',img:'',land:'校门'},
+];
+const THEMES=[
+ {id:'kaoyan',name:'考研上岸',text:'2027 · 考研上岸',banner:()=>'距2027考研还有 <b>'+daysTo('2027-12-18')+'天</b>'},
+ {id:'kaogong',name:'考公上岸',text:'2027 · 考公上岸',banner:()=>'行测申论，<b>日日精进</b>'},
+ {id:'cet',name:'四六级过线',text:'2027 · 四六级过线',banner:()=>'距四六级考试还有 <b>'+daysTo('2027-06-12')+'天</b>'},
+];
+const COLORS=[['藏青','#12294d','#fff'],['深红','#5c1620','#fff'],['深绿','#123d2b','#fff'],['米白','#f7f0dd','#333'],['墨黑','#1c1c22','#fff'],['天蓝','#bcd9f2','#234']];
+const CALSTYLES=[['经典',''],['圆角','cal-round'],['网格','cal-grid'],['极简','cal-min']];
+const FONTS=[['黑体','font-hei'],['宋体','font-song'],['楷体','font-kai']];
+const MEN=['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
+let S={school:0,theme:0,month:0,color:0,cal:0,font:0};
+function daysTo(d){const t=new Date(d+'T00:00:00'),n=new Date();n.setHours(0,0,0,0);return Math.max(0,Math.round((t-n)/864e5))}
+function chips(el,items,key,label){const c=document.getElementById(el);c.innerHTML='';items.forEach((it,i)=>{const b=document.createElement('button');b.className='chip'+(S[key]===i?' on':'');b.textContent=label(it);b.onclick=()=>{S[key]=i;render()};c.appendChild(b)})}
+function render(){
+ const sc=SCHOOLS[S.school],th=THEMES[S.theme];
+ document.getElementById('schoolName').textContent=sc.name;
+ document.getElementById('themeText').textContent=th.text+' · '+sc.land;
+ const lm=document.getElementById('landmark');
+ lm.style.backgroundImage=sc.img?`url(${sc.img})`:'linear-gradient(160deg,#274b7a,#12294d)';
+ document.getElementById('monthText').textContent=(S.month+1)+'月';
+ document.getElementById('monthEn').textContent=MEN[S.month];
+ const card=document.getElementById('card');
+ card.style.background=COLORS[S.color][1];card.style.color=COLORS[S.color][2];
+ card.className=FONTS[S.font][1];
+ document.getElementById('cal').className=CALSTYLES[S.cal][1];
+ document.getElementById('banner').innerHTML=th.banner();
+ // calendar 2027
+ const first=new Date(2027,S.month,1).getDay(),days=new Date(2027,S.month+1,0).getDate();
+ let html='<tr>'+['日','一','二','三','四','五','六'].map(d=>`<th>${d}</th>`).join('')+'</tr><tr>';
+ for(let i=0;i<first;i++)html+='<td></td>';
+ for(let d=1;d<=days;d++){const wd=(first+d-1)%7;html+=`<td class="${wd===0?'sun':''}">${d}</td>`;if(wd===6&&d<days)html+='</tr><tr>'}
+ html+='</tr>';document.getElementById('calTable').innerHTML=html;
+ chips('schools',SCHOOLS,'school',s=>s.name);
+ chips('themes',THEMES,'theme',t=>t.name);
+ chips('months',MEN,'month',(_,i)=>''),0;
+ const mc=document.getElementById('months');mc.innerHTML='';
+ MEN.forEach((_,i)=>{const b=document.createElement('button');b.className='chip'+(S.month===i?' on':'');b.textContent=(i+1)+'月';b.onclick=()=>{S.month=i;render()};mc.appendChild(b)});
+ const cc=document.getElementById('colors');cc.innerHTML='';
+ COLORS.forEach((c,i)=>{const b=document.createElement('button');b.className='swatch'+(S.color===i?' on':'');b.style.background=c[1];b.title=c[0];b.onclick=()=>{S.color=i;render()};cc.appendChild(b)});
+ chips('calStyles',CALSTYLES,'cal',c=>c[0]);
+ chips('fonts',FONTS,'font',f=>f[0]);
+}
+document.getElementById('save').onclick=()=>alert('测试版：正式版保存为壁纸图片');
+render();
+</script></body></html>
