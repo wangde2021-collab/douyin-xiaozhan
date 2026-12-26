@@ -39,6 +39,7 @@ export const game = {
   activeRow: { y: 360, pads: [] },
   previewRow: { y: 225, pads: [] },
   ridingPad: { x: 195, y: 515, vx: 26, kind: 'leaf', variant: 0, warn: false },
+  scrollState: null, // { t, dur, landedIdx, oldRiding, incomingPads, oldWasDock }
   frog: {
     x: 195,
     y: 515,
@@ -46,9 +47,11 @@ export const game = {
     startY: 515,
     targetX: 195,
     targetY: 515,
-    state: 'idle', // 'idle' | 'jump' | 'fall'
+    state: 'idle', // 'idle' | 'jump' | 'landed' | 'scroll' | 'fall'
     jumpT: 0,
-    jumpDur: 0.25,
+    jumpDur: 0.24,
+    landedT: 0,
+    landedDur: 0.26,
     pendingOptionIdx: -1,
     fallT: 0,
     blinkT: 0,
@@ -246,8 +249,10 @@ export function startLevel(levelNum, store, layout) {
   game.ridingPad.vx = 28;
   game.ridingPad.warn = false;
 
+  game.scrollState = null;
   game.frog.state = 'idle';
   game.frog.jumpT = 0;
+  game.frog.landedT = 0;
   game.frog.fallT = 0;
   game.frog.pendingOptionIdx = -1;
   game.frog.blinkT = 0;
@@ -460,6 +465,82 @@ function handleMistake(reasonText, store, layout) {
   }
 }
 
+function startScrollTransition(landedIdx, store, layout) {
+  const pads = game.activeRow.pads;
+  const landedPad = pads[landedIdx];
+  const nextStep = game.stepIndex + 1;
+
+  game.question = game.nextQuestion || buildStepQuestion(game.words[nextStep], game.config.options);
+  game.nextQuestion =
+    nextStep + 1 < game.words.length
+      ? buildStepQuestion(game.words[nextStep + 1], game.config.options)
+      : null;
+
+  const wHint = layout ? layout.width : 340;
+  const incomingPads = buildRowPads(game.nextQuestion, nextStep + 1, wHint);
+  if (layout && incomingPads.length) {
+    // 水平居中对齐新传入的远景行
+    const count = incomingPads.length;
+    const gap = count === 2 ? 22 : 12;
+    const pW = incomingPads[0].w;
+    const groupW = count * pW + (count - 1) * gap;
+    const midX = (layout.riverLeft + layout.riverRight) / 2;
+    const startLeft = midX - groupW / 2;
+    for (let i = 0; i < count; i++) {
+      incomingPads[i].x = startLeft + pW / 2 + i * (pW + gap);
+    }
+  }
+
+  game.scrollState = {
+    t: 0,
+    dur: 0.36,
+    landedIdx,
+    oldWasDock: game.stepIndex === 0,
+    oldRiding: { ...game.ridingPad },
+    incomingPads,
+    landedPadSnap: landedPad ? { ...landedPad } : null,
+  };
+  game.frog.state = 'scroll';
+  game.stepIndex = nextStep;
+  if (store) store.changed();
+}
+
+function finishScrollTransition(store, layout) {
+  const ss = game.scrollState;
+  game.scrollState = null;
+  if (!ss) {
+    game.frog.state = 'idle';
+    return;
+  }
+
+  const landedPad = game.activeRow.pads[ss.landedIdx] || ss.landedPadSnap;
+  if (landedPad) {
+    game.ridingPad.x = landedPad.x;
+    game.ridingPad.kind = landedPad.kind;
+    game.ridingPad.variant = landedPad.variant;
+    const midX = layout ? (layout.riverLeft + layout.riverRight) / 2 : 170;
+    const awayDir = landedPad.x <= midX ? 1 : -1;
+    game.ridingPad.vx = (24 + game.config.padSpeed * 0.14) * awayDir;
+    game.ridingPad.warn = false;
+  }
+
+  const wHint = layout ? layout.width : 340;
+  game.activeRow.pads = game.previewRow.pads.length
+    ? game.previewRow.pads.map((p) => ({ ...p, state: 'normal' }))
+    : buildRowPads(game.question, game.stepIndex, wHint);
+  game.previewRow.pads = ss.incomingPads || [];
+
+  game.frog.state = 'idle';
+  game.frog.pendingOptionIdx = -1;
+  game.frog.x = game.ridingPad.x;
+  game.frog.y = (layout ? layout.frogY : game.ridingPad.y) - 14;
+
+  game.stepRemaining = game.config.timeLimitSec;
+  game.lastTickSec = -1;
+  if (layout) syncPadPositions(layout);
+  if (store) store.changed();
+}
+
 function completeLanding(optionIdx, store, layout) {
   const pads = game.activeRow.pads;
   const pad = pads[optionIdx];
@@ -487,19 +568,25 @@ function completeLanding(optionIdx, store, layout) {
       try { dy.vibrateShort('light'); } catch (_e) {}
     }
 
-    spawnRipple(pad.x, game.activeRow.y + 4, 52, '#fde047');
+    spawnRipple(pad.x, game.activeRow.y + 4, 56, '#fde047');
     spawnParticles(
       pad.x,
       game.activeRow.y - 6,
-      game.combo >= 3 ? 18 : 11,
+      game.combo >= 3 ? 18 : 12,
       ['#fde047', '#4ade80', '#38bdf8', '#ffffff'],
       1.05,
     );
     const popMsg = game.combo >= 3 ? `+${pts} 连击x${game.combo}!` : `+${pts}`;
-    spawnPopup(pad.x, game.activeRow.y - 26, popMsg, '#fde047');
+    spawnPopup(pad.x, game.activeRow.y - 30, popMsg, '#fde047');
 
-    game.stepIndex += 1;
-    if (game.stepIndex >= game.config.steps) {
+    // 先稳稳停在命中的荷叶上缓冲（不再瞬间瞬移回底部）
+    game.frog.x = pad.x;
+    game.frog.y = game.activeRow.y - 14;
+    game.frog.pendingOptionIdx = optionIdx;
+    game.frog.landedT = 0;
+
+    if (game.stepIndex + 1 >= game.config.steps) {
+      game.stepIndex += 1;
       game.ended = true;
       game.won = true;
       game.endReason = 'win';
@@ -508,38 +595,11 @@ function completeLanding(optionIdx, store, layout) {
       if (tierLocal > prevCleared) game.tierProgress[game.tier] = tierLocal;
       playLevelClear();
       game.frog.state = 'idle';
-      game.frog.x = pad.x;
-      game.frog.y = game.activeRow.y - 14;
       if (store) store.changed();
       return;
     }
 
-    // 站稳脚下荷叶并加载下一步问题
-    game.ridingPad.x = pad.x;
-    game.ridingPad.kind = pad.kind;
-    game.ridingPad.variant = pad.variant;
-    game.ridingPad.vx = (24 + game.config.padSpeed * 0.14) * (game.stepIndex % 2 === 0 ? 1 : -1);
-    game.ridingPad.warn = false;
-
-    game.frog.state = 'idle';
-    game.frog.x = game.ridingPad.x;
-    game.frog.y = game.ridingPad.y - 14;
-
-    game.question = game.nextQuestion || buildStepQuestion(game.words[game.stepIndex], game.config.options);
-    game.nextQuestion =
-      game.stepIndex + 1 < game.words.length
-        ? buildStepQuestion(game.words[game.stepIndex + 1], game.config.options)
-        : null;
-
-    const wHint = layout ? layout.width : 340;
-    game.activeRow.pads = game.previewRow.pads.length
-      ? game.previewRow.pads.map((p) => ({ ...p, state: 'normal' }))
-      : buildRowPads(game.question, game.stepIndex, wHint);
-    game.previewRow.pads = buildRowPads(game.nextQuestion, game.stepIndex + 1, wHint);
-
-    game.stepRemaining = game.config.timeLimitSec;
-    game.lastTickSec = -1;
-    if (layout) syncPadPositions(layout);
+    game.frog.state = 'landed';
     if (store) store.changed();
   } else {
     pad.state = 'wrong';
@@ -557,13 +617,15 @@ export function jumpToPadAt(layout, point, store) {
   const pads = game.activeRow.pads;
   for (let i = 0; i < pads.length; i++) {
     const p = pads[i];
-    if (Math.abs(point.x - p.x) <= p.w * 0.56 && Math.abs(point.y - game.activeRow.y) <= p.h * 0.65) {
+    const bob = Math.sin(game.waterPhase * 2.6 + p.bobPhase) * 2.8;
+    const py = layout.activeY + bob;
+    if (Math.abs(point.x - p.x) <= p.w * 0.65 && Math.abs(point.y - py) <= p.h * 0.78) {
       game.frog.state = 'jump';
       game.frog.jumpT = 0;
       game.frog.startX = game.frog.x;
       game.frog.startY = game.frog.y;
       game.frog.targetX = p.x;
-      game.frog.targetY = game.activeRow.y - 14;
+      game.frog.targetY = layout.activeY - 14;
       game.frog.pendingOptionIdx = i;
 
       spawnRipple(game.frog.x, game.frog.y + 10, 38, '#7dd3fc');
@@ -620,7 +682,11 @@ export function tickGame(dt, store, freeze, layout) {
   if (layout) {
     const leftLim = layout.riverLeft + 4;
     const rightLim = layout.riverRight - 4;
-    for (const row of [game.activeRow, game.previewRow]) {
+    const rows = [game.activeRow, game.previewRow];
+    if (game.scrollState && game.scrollState.incomingPads.length) {
+      rows.push({ pads: game.scrollState.incomingPads });
+    }
+    for (const row of rows) {
       if (!row.pads.length) continue;
       let minLeft = Infinity;
       let maxRight = -Infinity;
@@ -645,13 +711,16 @@ export function tickGame(dt, store, freeze, layout) {
     }
   }
 
-  // 2) 青蛙跳跃抛物线插值
+  // 2) 青蛙跳跃抛物线插值（实时追踪漂移荷叶中心）
   if (game.frog.state === 'jump') {
     const activePad = game.activeRow.pads[game.frog.pendingOptionIdx];
-    if (activePad) game.frog.targetX = activePad.x;
+    if (activePad) {
+      game.frog.targetX = activePad.x;
+      if (layout) game.frog.targetY = layout.activeY - 14;
+    }
     game.frog.jumpT += dt;
     const t = Math.min(1, game.frog.jumpT / game.frog.jumpDur);
-    const arc = Math.sin(t * Math.PI) * 44;
+    const arc = Math.sin(t * Math.PI) * 52;
     game.frog.x = game.frog.startX + (game.frog.targetX - game.frog.startX) * t;
     game.frog.y = game.frog.startY + (game.frog.targetY - game.frog.startY) * t - arc;
     if (t >= 1) {
@@ -660,26 +729,57 @@ export function tickGame(dt, store, freeze, layout) {
     return;
   }
 
-  // 3) 青蛙落水恢复状态
+  // 3) 落地缓冲停顿：青蛙稳稳站在刚才跳中的那片荷叶上随波漂移
+  if (game.frog.state === 'landed') {
+    const landedPad = game.activeRow.pads[game.frog.pendingOptionIdx];
+    if (landedPad && layout) {
+      game.frog.x = landedPad.x;
+      game.frog.y = layout.activeY - 14;
+    }
+    game.frog.landedT += dt;
+    if (game.frog.landedT >= game.frog.landedDur) {
+      startScrollTransition(game.frog.pendingOptionIdx, store, layout);
+    }
+    return;
+  }
+
+  // 4) 河道整体顺滑向下滚动推进：脚下荷叶带青蛙一起滑到底部，远景荷叶滑入当前行
+  if (game.frog.state === 'scroll' && game.scrollState) {
+    game.scrollState.t += dt;
+    const t = Math.min(1, game.scrollState.t / game.scrollState.dur);
+    const ease = 1 - Math.pow(1 - t, 3);
+    const landedPad = game.activeRow.pads[game.scrollState.landedIdx];
+    if (landedPad && layout) {
+      const curY = layout.activeY + (layout.frogY - layout.activeY) * ease;
+      game.frog.x = landedPad.x;
+      game.frog.y = curY - 14;
+    }
+    if (t >= 1) {
+      finishScrollTransition(store, layout);
+    }
+    return;
+  }
+
+  // 5) 青蛙落水恢复状态
   if (game.frog.state === 'fall') {
     game.frog.fallT += dt;
     if (game.frog.fallT >= 0.56) {
       game.frog.state = 'idle';
       game.frog.x = game.ridingPad.x;
-      game.frog.y = game.ridingPad.y - 14;
+      game.frog.y = (layout ? layout.frogY : game.ridingPad.y) - 14;
       for (const p of game.activeRow.pads) p.state = 'normal';
     }
     return;
   }
 
-  // 4) 首步起跳前不扣时、脚下岸台稳固；一旦起跳后进入单步限时与荷叶漂移碰岸判定
+  // 6) 首步起跳前不扣时、脚下岸台稳固；一旦起跳后进入单步限时与荷叶漂移碰岸判定
   if (!game.isFirstStepFreeze) {
     if (layout && game.stepIndex >= 1) {
       game.ridingPad.x += game.ridingPad.vx * dt;
       const b = padBounds(layout, 96);
       game.ridingPad.warn = game.ridingPad.x < b.minX + 18 || game.ridingPad.x > b.maxX - 18;
       game.frog.x = game.ridingPad.x;
-      game.frog.y = game.ridingPad.y - 14;
+      game.frog.y = layout.frogY - 14;
       if (game.ridingPad.x <= b.minX || game.ridingPad.x >= b.maxX) {
         handleMistake('荷叶碰岸落水！', store, layout);
         return;
@@ -796,9 +896,14 @@ function drawPadFallback(ctx, x, y, w, h, kind, state) {
   ctx.restore();
 }
 
+function isRaftKind(kind) {
+  return kind === 'raft' || kind === 'plank';
+}
+
 function drawIllustratedPad(ctx, x, y, w, h, kind, state, alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
+  const raft = isRaftKind(kind);
 
   // 水下柔影，增加漂浮悬浮纵深
   ctx.fillStyle = 'rgba(2, 20, 24, 0.38)';
@@ -811,7 +916,7 @@ function drawIllustratedPad(ctx, x, y, w, h, kind, state, alpha = 1) {
     ctx.strokeStyle = state === 'correct' ? '#4ade80' : '#f87171';
     ctx.lineWidth = 3.5;
     ctx.beginPath();
-    if (kind === 'raft') {
+    if (raft) {
       roundRectPath(ctx, x - w * 0.51, y - h * 0.41, w * 1.02, h * 0.82, 14);
     } else {
       ctx.ellipse(x, y + 1, w * 0.52, h * 0.43, 0, 0, Math.PI * 2);
@@ -819,21 +924,23 @@ function drawIllustratedPad(ctx, x, y, w, h, kind, state, alpha = 1) {
     ctx.stroke();
   }
 
-  const key = kind === 'raft' ? 'padRaft' : 'padLeaf';
+  const key = raft ? 'padRaft' : 'padLeaf';
   const img = getImage(key);
-  const drawW = kind === 'raft' ? w * 1.02 : w * 1.06;
-  const drawH = kind === 'raft' ? h * 1.04 : h * 1.18;
+  const drawW = raft ? w * 1.06 : w * 1.06;
+  const drawH = raft ? h * 1.12 : h * 1.18;
   const ok = img && drawAspectImage(ctx, img, x, y, drawW, drawH, 0.5);
   if (!ok) {
-    drawPadFallback(ctx, x, y, w, h, kind, state);
+    drawPadFallback(ctx, x, y, w, h, raft ? 'raft' : 'leaf', state);
   }
   ctx.restore();
 }
 
-function drawPadText(ctx, pad, y, fontFamily) {
+function drawPadText(ctx, pad, y, fontFamily, alpha = 1) {
   const label = pad.option ? pad.option.label : '';
-  if (!label) return;
+  if (!label || alpha <= 0.02) return;
 
+  ctx.save();
+  ctx.globalAlpha = alpha;
   const maxW = pad.w * 0.82;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -888,6 +995,44 @@ function drawPadText(ctx, pad, y, fontFamily) {
     ctx.fillStyle = '#fefce8';
     ctx.fillText(lines[i], pad.x, ly);
   }
+  ctx.restore();
+}
+
+function drawDockAt(ctx, x, y, fontFamily, alpha = 1) {
+  if (alpha <= 0.02) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const dockW = 166;
+  const dockH = 68;
+  const dyDock = y + 12;
+
+  ctx.fillStyle = 'rgba(2, 20, 24, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(x, dyDock + 18, dockW * 0.46, dockH * 0.34, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const dockImg = getImage('dock');
+  const drewDock = dockImg && drawAspectImage(ctx, dockImg, x, dyDock, dockW, dockH, 0.5);
+  if (!drewDock) {
+    ctx.fillStyle = '#b45309';
+    roundRectPath(ctx, x - 68, dyDock - 24, 136, 48, 12);
+    ctx.fill();
+  }
+
+  const lblW = 88;
+  const lblH = 20;
+  roundRectPath(ctx, x - lblW / 2, dyDock + 18, lblW, lblH, 10);
+  ctx.fillStyle = 'rgba(5, 28, 25, 0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(253, 230, 138, 0.6)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.font = `700 10.5px ${fontFamily}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fefce8';
+  ctx.fillText('安全起跳岸台', x, dyDock + 28.5);
+  ctx.restore();
 }
 
 export function drawRiverWorld(ctx, layout, fontFamily) {
@@ -897,20 +1042,48 @@ export function drawRiverWorld(ctx, layout, fontFamily) {
     ctx.translate((Math.random() - 0.5) * amt * 2, (Math.random() - 0.5) * amt * 2);
   }
 
+  const ss = game.frog.state === 'scroll' && game.scrollState ? game.scrollState : null;
+  const scrollEase = ss ? 1 - Math.pow(1 - Math.min(1, ss.t / ss.dur), 3) : 0;
+  const rowGap = layout.activeY - layout.previewY;
+
   // 1) 水下悠游锦鲤剪影（在荷叶下方流动）
   drawSwimmingKoi(ctx, layout);
 
-  // 2) 河面柔和流动水波光纹
+  // 2) 河面柔和流动水波光纹（随河道推进一起微微向下流动）
+  const causticShift = ss ? scrollEase * rowGap : 0;
   ctx.fillStyle = 'rgba(224, 242, 254, 0.11)';
   for (let i = 0; i < causticNodes.length; i++) {
     const cn = causticNodes[i];
     const cx =
       ((cn.rx * layout.width + game.waterPhase * cn.speed + layout.width * 2) % (layout.width + 80)) - 40;
-    const cy = layout.riverTop + (layout.riverBottom - layout.riverTop) * (cn.ry - 0.22);
+    const rawCy =
+      layout.riverTop +
+      ((layout.riverBottom - layout.riverTop) * (cn.ry - 0.22) + causticShift) %
+        Math.max(120, layout.riverBottom - layout.riverTop);
     const pulse = 1 + Math.sin(game.waterPhase * 2.2 + cn.phase) * 0.1;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, (cn.w * pulse) / 2, cn.h / 2, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, rawCy, (cn.w * pulse) / 2, cn.h / 2, 0, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // 接近终点时在河道上方提示对岸终点横幅
+  const stepsLeft = Math.max(0, game.config.steps - game.stepIndex);
+  if (stepsLeft <= 2) {
+    const midX = (layout.riverLeft + layout.riverRight) / 2;
+    const bannerY = layout.riverTop + 14;
+    ctx.save();
+    roundRectPath(ctx, midX - 58, bannerY - 11, 116, 22, 11);
+    ctx.fillStyle = 'rgba(20, 83, 45, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.font = `700 11px ${fontFamily}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fef9c3';
+    ctx.fillText(stepsLeft === 0 ? '🎉 抵达对岸！' : `🏁 距对岸 ${stepsLeft} 步`, midX, bannerY + 0.5);
+    ctx.restore();
   }
 
   // 3) 水花扩散波纹
@@ -926,87 +1099,112 @@ export function drawRiverWorld(ctx, layout, fontFamily) {
     ctx.restore();
   }
 
-  // 4) 下一关预备行（远景荷叶/木筏，给河道连续纵深感）
+  // 4) 推进动画中新传入的远景预备行
+  if (ss && ss.incomingPads && ss.incomingPads.length) {
+    const inY = layout.previewY - rowGap * (1 - scrollEase);
+    for (let i = 0; i < ss.incomingPads.length; i++) {
+      const p = ss.incomingPads[i];
+      const bob = Math.sin(game.waterPhase * 2.1 + p.bobPhase) * 2.0;
+      drawIllustratedPad(
+        ctx,
+        p.x,
+        inY + bob,
+        p.w * 0.78,
+        p.h * 0.74,
+        p.kind,
+        'normal',
+        0.78 * scrollEase,
+      );
+    }
+  }
+
+  // 5) 预备行（推进时从 previewY 平滑滑入 activeY 并放大显现词牌）
+  const prevScale = ss ? 0.78 + 0.22 * scrollEase : 0.78;
+  const prevAlpha = ss ? 0.78 + 0.22 * scrollEase : 0.78;
+  const prevBaseY = ss ? layout.previewY + (layout.activeY - layout.previewY) * scrollEase : layout.previewY;
   for (let i = 0; i < game.previewRow.pads.length; i++) {
     const p = game.previewRow.pads[i];
     const bob = Math.sin(game.waterPhase * 2.1 + p.bobPhase) * 2.0;
-    drawIllustratedPad(ctx, p.x, layout.previewY + bob, p.w * 0.78, p.h * 0.74, p.kind, 'normal', 0.78);
+    const py = prevBaseY + bob;
+    drawIllustratedPad(ctx, p.x, py, p.w * prevScale, p.h * (0.74 + 0.26 * (ss ? scrollEase : 0)), p.kind, 'normal', prevAlpha);
+    if (ss && scrollEase > 0.28) {
+      drawPadText(ctx, p, py - 1, fontFamily, Math.min(1, (scrollEase - 0.28) / 0.72));
+    }
   }
 
-  // 5) 当前待选词牌荷叶 / 木板
+  // 6) 当前待选词牌荷叶 / 木板（或推进中滑向脚下的已命中荷叶）
+  const activeBaseY = ss ? layout.activeY + (layout.frogY - layout.activeY) * scrollEase : layout.activeY;
+  const landDip =
+    game.frog.state === 'landed'
+      ? Math.sin(Math.min(1, game.frog.landedT / game.frog.landedDur) * Math.PI) * 7
+      : 0;
   for (let i = 0; i < game.activeRow.pads.length; i++) {
     const p = game.activeRow.pads[i];
     const bob = Math.sin(game.waterPhase * 2.6 + p.bobPhase) * 2.8;
-    const py = layout.activeY + bob;
-    drawIllustratedPad(ctx, p.x, py, p.w, p.h, p.kind, p.state, 1);
-    drawPadText(ctx, p, py - 1, fontFamily);
+    const isLandedPad = (game.frog.state === 'landed' || ss) && i === (ss ? ss.landedIdx : game.frog.pendingOptionIdx);
+    const padAlpha = ss && !isLandedPad ? Math.max(0, 1 - scrollEase * 1.15) : 1;
+    if (padAlpha <= 0.02) continue;
+
+    const py = activeBaseY + bob + (isLandedPad ? landDip + (ss ? 6 * scrollEase : 0) : 0);
+    const padState = ss && isLandedPad ? 'normal' : p.state;
+    drawIllustratedPad(ctx, p.x, py, p.w, p.h, p.kind, padState, padAlpha);
+    // 命中的荷叶在开始滚动后淡出文字，腾出干净荷叶给青蛙踩稳
+    const textAlpha = ss ? (isLandedPad ? Math.max(0, 1 - scrollEase * 1.8) : padAlpha) : 1;
+    drawPadText(ctx, p, py - 1, fontFamily, textAlpha);
   }
 
-  // 6) 脚下始发木栈台或落脚荷叶
-  const rp = game.ridingPad;
-  const rBob = game.stepIndex === 0 ? 0 : Math.sin(game.waterPhase * 2.4) * 2.4;
-  if (game.stepIndex === 0) {
-    const dockW = 166;
-    const dockH = 68;
-    const dyDock = layout.frogY + 12;
+  // 7) 脚下始发木栈台或落脚荷叶（推进时旧垫脚石向下淡出滑离屏幕）
+  const rp = ss ? ss.oldRiding : game.ridingPad;
+  const rBaseY = ss ? layout.frogY + (layout.frogY - layout.activeY) * scrollEase : layout.frogY;
+  const rAlpha = ss ? Math.max(0, 1 - scrollEase * 1.35) : 1;
+  const rBob = (!ss && game.stepIndex === 0) || (ss && ss.oldWasDock) ? 0 : Math.sin(game.waterPhase * 2.4) * 2.4;
 
-    // 栈桥水下阴影
-    ctx.fillStyle = 'rgba(2, 20, 24, 0.42)';
-    ctx.beginPath();
-    ctx.ellipse(rp.x, dyDock + 18, dockW * 0.46, dockH * 0.34, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    const dockImg = getImage('dock');
-    const drewDock = dockImg && drawAspectImage(ctx, dockImg, rp.x, dyDock, dockW, dockH, 0.5);
-    if (!drewDock) {
-      ctx.fillStyle = '#b45309';
-      roundRectPath(ctx, rp.x - 68, dyDock - 24, 136, 48, 12);
-      ctx.fill();
-    }
-
-    // 精简岸台角标
-    const lblW = 88;
-    const lblH = 20;
-    roundRectPath(ctx, rp.x - lblW / 2, dyDock + 18, lblW, lblH, 10);
-    ctx.fillStyle = 'rgba(5, 28, 25, 0.85)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(253, 230, 138, 0.6)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.font = `700 10.5px ${fontFamily}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fefce8';
-    ctx.fillText('安全起跳岸台', rp.x, dyDock + 28.5);
-  } else {
-    const padState = rp.warn && Math.floor(game.waterPhase * 8) % 2 === 0 ? 'wrong' : 'normal';
-    drawIllustratedPad(ctx, rp.x, layout.frogY + rBob + 6, 108, 66, rp.kind, padState, 1);
-    if (rp.warn) {
-      roundRectPath(ctx, rp.x - 42, layout.frogY + rBob + 28, 84, 18, 9);
+  if ((!ss && game.stepIndex === 0) || (ss && ss.oldWasDock)) {
+    drawDockAt(ctx, rp.x, rBaseY, fontFamily, rAlpha);
+  } else if (rAlpha > 0.02) {
+    const padState = !ss && rp.warn && Math.floor(game.waterPhase * 8) % 2 === 0 ? 'wrong' : 'normal';
+    drawIllustratedPad(ctx, rp.x, rBaseY + rBob + 6, 108, 66, rp.kind, padState, rAlpha);
+    if (!ss && rp.warn) {
+      roundRectPath(ctx, rp.x - 42, rBaseY + rBob + 28, 84, 18, 9);
       ctx.fillStyle = 'rgba(127, 29, 29, 0.9)';
       ctx.fill();
       ctx.font = `700 10.5px ${fontFamily}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#fde047';
-      ctx.fillText('⚠️ 靠近河岸', rp.x, layout.frogY + rBob + 37.5);
+      ctx.fillText('⚠️ 靠近河岸', rp.x, rBaseY + rBob + 37.5);
     }
   }
 
-  // 7) 宫崎骏手绘小青蛙精灵（含呼吸弹性与腾空投影）
+  // 8) 宫崎骏手绘小青蛙精灵（含起跳拉伸、落地缓冲挤压、呼吸弹性与投影）
   const f = game.frog;
   const spriteKey = f.state === 'jump' ? 'frogJump' : f.state === 'fall' ? 'frogFall' : 'frogIdle';
   const fImg = getImage(spriteKey);
-  const fyOffset = f.state === 'idle' ? rBob : 0;
-  const breath = f.state === 'idle' ? Math.sin(game.waterPhase * 3.2) * 0.032 : 0;
-  const scaleX = 1 - breath * 0.8;
-  const scaleY = 1 + breath;
+  const fyOffset = f.state === 'idle' ? rBob : f.state === 'landed' ? landDip : 0;
+
+  let scaleX = 1;
+  let scaleY = 1;
+  if (f.state === 'idle') {
+    const breath = Math.sin(game.waterPhase * 3.2) * 0.032;
+    scaleX = 1 - breath * 0.8;
+    scaleY = 1 + breath;
+  } else if (f.state === 'jump') {
+    const jt = Math.min(1, f.jumpT / f.jumpDur);
+    const stretch = Math.sin(jt * Math.PI) * 0.14;
+    scaleX = 1 - stretch * 0.7;
+    scaleY = 1 + stretch;
+  } else if (f.state === 'landed') {
+    const lt = Math.min(1, f.landedT / f.landedDur);
+    const squash = Math.sin(lt * Math.PI) * 0.18;
+    scaleX = 1 + squash;
+    scaleY = 1 - squash * 0.85;
+  }
   const drawSize = f.state === 'jump' ? 88 : f.state === 'fall' ? 86 : 82;
 
   ctx.save();
   ctx.translate(f.x, f.y + fyOffset + 6);
   // 脚下接地投影
-  const shadowScale = f.state === 'jump' ? 0.65 : 1;
+  const shadowScale = f.state === 'jump' ? 0.62 : 1;
   ctx.fillStyle = 'rgba(2, 24, 24, 0.36)';
   ctx.beginPath();
   ctx.ellipse(0, 12, 22 * shadowScale, 8 * shadowScale, 0, 0, Math.PI * 2);

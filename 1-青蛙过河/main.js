@@ -77,6 +77,7 @@ let layoutKey = '';
 let width = 390;
 let height = 844;
 let dpr = 1;
+let uiZoom = 1;
 let frameId = null;
 let lastTs = 0;
 let readySent = false;
@@ -93,7 +94,7 @@ function tick(now) {
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
   lastTs = now;
   active.update(dt);
-  active.render(screen, canvas, dpr);
+  active.render(screen, canvas, dpr * uiZoom);
 
   if (!readySent && active.playable()) {
     readySent = true;
@@ -108,22 +109,45 @@ function tick(now) {
 
 function relayout() {
   if (!visible || !active) return;
-  const nextW = window.innerWidth || 390;
-  const nextH = window.innerHeight || 844;
-  if (!(nextW > 0 && nextH > 0)) return;
+  const realW = window.innerWidth || 390;
+  const realH = window.innerHeight || 844;
+  if (!(realW > 0 && realH > 0)) return;
+  // 宽视口 / 手机浏览器「电脑版」模式下自动按 390px 逻辑基准等比放大；抖音宿主 390×844 下保持 1:1
+  const nextZoom = realW > 460 ? Math.min(realW / 390, Math.max(1, realH / 760)) : 1;
+  const nextW = Math.round(realW / nextZoom);
+  const nextH = Math.round(realH / nextZoom);
   const nextDpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-  const nextKey = JSON.stringify([nextW, nextH, nextDpr, snapshot && snapshot.safeArea, snapshot && snapshot.avoidAreas, active === feed]);
+  const nextKey = JSON.stringify([realW, realH, nextZoom, nextDpr, snapshot && snapshot.safeArea, snapshot && snapshot.avoidAreas, active === feed]);
   if (nextKey === layoutKey) return;
 
   layoutKey = nextKey;
+  uiZoom = nextZoom;
   width = nextW;
   height = nextH;
   dpr = nextDpr;
-  const pw = Math.max(1, Math.round(width * dpr));
-  const ph = Math.max(1, Math.round(height * dpr));
+  const pw = Math.max(1, Math.round(realW * dpr));
+  const ph = Math.max(1, Math.round(realH * dpr));
   if (canvas.width !== pw) canvas.width = pw;
   if (canvas.height !== ph) canvas.height = ph;
-  active.layout(width, height, snapshot);
+
+  // 若启用了自适应缩放，同步缩放 safeArea / avoidAreas 到逻辑坐标系
+  let scaledSnap = snapshot;
+  if (snapshot && uiZoom !== 1) {
+    const scaleBox = (b) =>
+      b
+        ? {
+            left: Math.round(b.left / uiZoom),
+            top: Math.round(b.top / uiZoom),
+            right: Math.round(b.right / uiZoom),
+            bottom: Math.round(b.bottom / uiZoom),
+          }
+        : b;
+    scaledSnap = {
+      safeArea: scaleBox(snapshot.safeArea),
+      avoidAreas: Array.isArray(snapshot.avoidAreas) ? snapshot.avoidAreas.map(scaleBox) : [],
+    };
+  }
+  active.layout(width, height, scaledSnap);
   scheduleLoop();
 }
 
@@ -172,7 +196,7 @@ for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
     if (!visible || !active) return;
     const pt = toLocalPoint(ev);
     if (pt && active.pointer(type, pt, ev.pointerId, ev)) {
-      active.render(screen, canvas, dpr);
+      active.render(screen, canvas, dpr * uiZoom);
     }
   });
 }
