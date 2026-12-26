@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>2027 全国大学挂历工坊 · 3240所高校与地标实景</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">2027</span>
+        <div>
+          <h1>全国大学挂历工坊</h1>
+          <p id="datasetStats">收录全国 31 省市 3,240 所高校 · 校园地标与城市风光壁纸生成器</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnRandom" class="ghost-btn" type="button">🎲 随机名校</button>
+        <button id="btnExportTop" class="primary-btn compact" type="button">⬇ 导出高清图</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio">
+    <!-- 左侧：实时挂历海报预览舞台 -->
+    <section class="preview-pane" aria-label="挂历预览">
+      <div class="preview-toolbar">
+        <div class="ratio-pills" id="ratioPills"></div>
+        <label class="toggle-chip" title="开启后地标图保持纯粹留白无字；关闭则在角落显示地标名称">
+          <input type="checkbox" id="chkCleanPhoto" checked>
+          <span>地标图纯净无遮挡</span>
+        </label>
+      </div>
+
+      <div class="poster-frame">
+        <article id="posterCard" class="poster ratio-poster font-hei theme-navy">
+          <div class="poster-media" id="posterMedia">
+            <img id="posterImg" alt="校园地标风景" loading="eager">
+            <div class="media-corner-tag" id="mediaCornerTag"></div>
+          </div>
+
+          <div class="poster-school-strip">
+            <div class="school-meta-left">
+              <div class="school-title-row">
+                <h2 id="posterSchoolName">北京大学</h2>
+                <span class="school-badges" id="posterBadges"></span>
+              </div>
+              <p class="school-landmark-sub" id="posterLandmarkSub">北京市 · 未名湖 · 博雅塔</p>
+            </div>
+            <div class="school-year-seal">
+              <span class="seal-year">2027</span>
+              <span class="seal-label" id="sealThemeShort">考研上岸</span>
+            </div>
+          </div>
+
+          <div class="poster-calendar" id="posterCalendar">
+            <div class="cal-header">
+              <div class="cal-month-group">
+                <span class="cal-month-cn" id="calMonthCn">1月</span>
+                <span class="cal-month-en" id="calMonthEn">JANUARY</span>
+              </div>
+              <span class="cal-lunar-hint" id="calSolarSummary">元旦 · 小寒 · 大寒</span>
+            </div>
+            <table class="cal-table" id="calTable"></table>
+          </div>
+
+          <div class="poster-footer">
+            <div class="footer-countdown" id="posterCountdown">
+              距 2027 考研还有 <b>357</b> 天
+            </div>
+            <div class="footer-motto" id="posterMotto">星光不问赶路人，时光不负有心人</div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 右侧：定制控制台 -->
+    <section class="controls-pane" aria-label="定制选项">
+      <!-- 1. 选学校 -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>① 选择高校（全国 31 省市）</h2>
+          <span class="count-pill" id="matchCountPill">加载中…</span>
+        </div>
+
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input id="schoolSearch" type="search" placeholder="输入大学名称、城市或省份（如：清华、武汉、苏州、医学）" autocomplete="off">
+          <button id="clearSearch" class="clear-btn" type="button" hidden>✕</button>
+        </div>
+
+        <div class="filter-row" id="tierFilters"></div>
+        <div class="province-strip" id="provinceStrip"></div>
+
+        <div class="school-grid" id="schoolGrid" role="listbox" aria-label="高校列表"></div>
+      </div>
+
+      <!-- 2. 地标风景图源 -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>② 地标风景图来源</h2>
+          <span class="hint-text" id="photoSourceHint"></span>
+        </div>
+        <div class="chip-row" id="photoModeRow"></div>
+        <div class="upload-row">
+          <label class="upload-btn" for="customPhotoInput">📷 上传我的校园照 / 风景图</label>
+          <input id="customPhotoInput" type="file" accept="image/*" hidden>
+          <button id="resetPhotoBtn" class="ghost-btn small" type="button" hidden>恢复学校地标图</button>
+        </div>
+      </div>
+
+      <!-- 3. 主题与目标倒计时 -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>③ 奋斗主题与个人寄语</h2>
+        </div>
+        <div class="chip-row" id="themeRow"></div>
+        <div class="custom-inputs" id="customGoalWrap">
+          <div class="input-group" id="customDateGroup" hidden>
+            <label for="customDateInput">目标日期</label>
+            <input id="customDateInput" type="date" value="2027-12-18">
+          </div>
+          <div class="input-group">
+            <label for="mottoInput">底部寄语（可自由修改）</label>
+            <input id="mottoInput" type="text" maxlength="28" value="星光不问赶路人，时光不负有心人">
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 月份 -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>④ 选择 2027 年月份</h2>
+        </div>
+        <div class="month-grid" id="monthGrid"></div>
+      </div>
+
+      <!-- 5. 视觉风格（配色 / 日历样式 / 字体） -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>⑤ 配色、日历与字体风格</h2>
+        </div>
+        <div class="sub-label">主题配色</div>
+        <div class="swatch-row" id="paletteRow"></div>
+        <div class="split-2">
+          <div>
+            <div class="sub-label">日历样式</div>
+            <div class="chip-row wrap" id="calStyleRow"></div>
+          </div>
+          <div>
+            <div class="sub-label">字体格式</div>
+            <div class="chip-row wrap" id="fontRow"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 移动端底部浮动保存栏 -->
+  <div class="mobile-dock">
+    <button id="btnExportBottom" class="primary-btn full" type="button">✨ 生成并保存高清挂历壁纸 PNG</button>
+  </div>
+
+  <!-- 导出高清结果弹窗（兼容微信/夸克/Safari长按保存） -->
+  <div id="exportModal" class="modal" hidden>
+    <div class="modal-backdrop" id="modalCloseBg"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>高清挂历已生成</h3>
+        <button id="modalCloseBtn" class="clear-btn" type="button">✕</button>
+      </div>
+      <p class="modal-tip">电脑端可直接点击下载；手机浏览器（如夸克 / 微信）若未自动弹出下载，请<b>长按下方图片保存到相册</b>。</p>
+      <div class="modal-img-wrap">
+        <img id="exportedPreviewImg" alt="生成的大学挂历壁纸">
+      </div>
+      <div class="modal-actions">
+        <a id="downloadLink" class="primary-btn full" download="university-calendar-2027.png">⬇ 立即下载 PNG 原图</a>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
