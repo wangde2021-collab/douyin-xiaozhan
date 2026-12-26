@@ -5,7 +5,7 @@ import {
   getLevelConfig,
   getTierMeta,
 } from '../data/vocab.js';
-import { getFrogSprite, getPadSprite, roundRectPath } from './sprites.js';
+import { drawAspectImage, drawCoverImage, getImage, roundRectPath } from './sprites.js';
 import {
   playCorrect,
   playFail,
@@ -263,19 +263,41 @@ export function startRandomChallenge(store, layout) {
 }
 
 export function computeLayout(width, height, snapshot, isDetail) {
+  const avoids = (snapshot && Array.isArray(snapshot.avoidAreas)) ? snapshot.avoidAreas : [];
   const sa = (snapshot && snapshot.safeArea) || {
     left: 12,
     top: isDetail ? 56 : 48,
-    right: width - 12,
+    right: isDetail ? width - 44 : width - 12,
     bottom: height - 20,
   };
-  const safeLeft = Math.max(10, sa.left || 10);
-  const safeTop = Math.max(isDetail ? 50 : 42, sa.top || 44);
-  const safeRight = Math.min(width - 10, sa.right || width - 10);
-  const safeBottom = Math.min(height - 16, sa.bottom || height - 18);
+  let safeLeft = Math.max(10, sa.left || 10);
+  let safeTop = Math.max(isDetail ? 50 : 42, sa.top || 44);
+  let safeRight = Math.min(isDetail ? width - 44 : width - 10, sa.right || width - 10);
+  let safeBottom = Math.min(height - 16, sa.bottom || height - 18);
 
-  const playRight = isDetail ? safeRight - 6 : Math.min(safeRight - 8, width * 0.855);
-  const playBottom = isDetail ? safeBottom - 12 : Math.min(safeBottom - 12, height * 0.765);
+  for (let i = 0; i < avoids.length; i++) {
+    const a = avoids[i];
+    if (!a) continue;
+    const spansCenterX = a.left < width * 0.72 && a.right > width * 0.28;
+    const spansPlayY = a.bottom > safeTop && a.top < safeBottom;
+    if (spansCenterX) {
+      if (a.top <= height * 0.22 && a.bottom < height * 0.36) {
+        safeTop = Math.max(safeTop, a.bottom + 4);
+      } else if (a.bottom >= height * 0.7 && a.top > height * 0.5) {
+        safeBottom = Math.min(safeBottom, a.top - 6);
+      }
+    }
+    if (spansPlayY) {
+      if (a.left <= width * 0.45 && a.right < width * 0.65) {
+        safeLeft = Math.max(safeLeft, a.right + 4);
+      } else if (a.right >= width * 0.55 && a.left > width * 0.35) {
+        safeRight = Math.min(safeRight, a.left - 4);
+      }
+    }
+  }
+
+  const playRight = isDetail ? safeRight - 4 : Math.min(safeRight - 4, width * 0.855);
+  const playBottom = isDetail ? safeBottom - 10 : Math.min(safeBottom - 10, height * 0.765);
 
   const hudY = safeTop + 2;
   const hudH = 34;
@@ -391,6 +413,10 @@ function ensureBgCache(layout) {
 }
 
 export function paintFullBackground(ctx, layout) {
+  const bgImg = getImage('bg');
+  if (bgImg && drawCoverImage(ctx, bgImg, layout.width, layout.height)) {
+    return;
+  }
   const bg = ensureBgCache(layout);
   ctx.drawImage(bg, 0, 0);
 }
@@ -672,11 +698,143 @@ export function tickGame(dt, store, freeze, layout) {
   }
 }
 
+const KOI_LIST = [
+  { baseY: 0.24, speed: 18, dir: 1, phase: 0.2, len: 20, color: 'rgba(251, 146, 60, 0.34)', fin: 'rgba(254, 215, 170, 0.28)' },
+  { baseY: 0.56, speed: 13, dir: -1, phase: 2.3, len: 16, color: 'rgba(248, 113, 113, 0.28)', fin: 'rgba(254, 226, 226, 0.22)' },
+  { baseY: 0.78, speed: 21, dir: 1, phase: 4.1, len: 14, color: 'rgba(253, 224, 71, 0.26)', fin: 'rgba(254, 249, 195, 0.2)' },
+];
+
+const FIREFLIES = [
+  { rx: 0.08, ry: 0.18, driftX: 10, driftY: 8, speed: 0.9, phase: 0.5, r: 2.3 },
+  { rx: 0.92, ry: 0.24, driftX: 9, driftY: 11, speed: 1.1, phase: 1.8, r: 2.1 },
+  { rx: 0.06, ry: 0.48, driftX: 11, driftY: 9, speed: 0.85, phase: 3.1, r: 2.5 },
+  { rx: 0.94, ry: 0.52, driftX: 8, driftY: 10, speed: 1.05, phase: 4.4, r: 2.2 },
+  { rx: 0.11, ry: 0.76, driftX: 12, driftY: 7, speed: 0.95, phase: 2.2, r: 2.0 },
+  { rx: 0.89, ry: 0.82, driftX: 9, driftY: 8, speed: 1.2, phase: 5.0, r: 2.4 },
+];
+
+function drawSwimmingKoi(ctx, layout) {
+  const spanY = layout.riverBottom - layout.riverTop;
+  for (let i = 0; i < KOI_LIST.length; i++) {
+    const k = KOI_LIST[i];
+    const spanW = layout.width + 90;
+    const raw = (game.waterPhase * k.speed + k.phase * 70) % spanW;
+    const x = k.dir > 0 ? raw - 45 : layout.width + 45 - raw;
+    const y = layout.riverTop + spanY * k.baseY + Math.sin(game.waterPhase * 1.4 + k.phase) * 9;
+    const wag = Math.sin(game.waterPhase * 6.5 + k.phase) * 0.26;
+
+    ctx.save();
+    ctx.translate(x, y);
+    if (k.dir < 0) ctx.scale(-1, 1);
+
+    // 柔和尾鳍摆动
+    ctx.fillStyle = k.fin;
+    ctx.beginPath();
+    ctx.moveTo(-k.len * 0.65, 0);
+    ctx.lineTo(-k.len * 1.25, -k.len * 0.34 + wag * 12);
+    ctx.lineTo(-k.len * 1.12, k.len * 0.34 + wag * 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // 侧鳍
+    ctx.beginPath();
+    ctx.ellipse(k.len * 0.08, -k.len * 0.34, k.len * 0.24, k.len * 0.14, -0.45, 0, Math.PI * 2);
+    ctx.ellipse(k.len * 0.08, k.len * 0.34, k.len * 0.24, k.len * 0.14, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 鱼身
+    ctx.fillStyle = k.color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, k.len * 0.72, k.len * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawFireflies(ctx, layout) {
+  const spanY = layout.riverBottom - layout.riverTop;
+  for (let i = 0; i < FIREFLIES.length; i++) {
+    const ff = FIREFLIES[i];
+    const t = game.waterPhase * ff.speed + ff.phase;
+    const fx = ff.rx * layout.width + Math.sin(t) * ff.driftX;
+    const fy = layout.riverTop + spanY * ff.ry + Math.cos(t * 0.85) * ff.driftY;
+    const glow = 0.35 + 0.5 * (0.5 + 0.5 * Math.sin(t * 2.1));
+
+    ctx.save();
+    ctx.globalAlpha = glow * 0.34;
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(fx, fy, ff.r * 3.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = glow;
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(fx, fy, ff.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawPadFallback(ctx, x, y, w, h, kind, state) {
+  ctx.save();
+  if (kind === 'raft') {
+    roundRectPath(ctx, x - w * 0.48, y - h * 0.36, w * 0.96, h * 0.72, 10);
+    ctx.fillStyle = state === 'wrong' ? '#991b1b' : '#b45309';
+    ctx.fill();
+    ctx.strokeStyle = state === 'correct' ? '#86efac' : '#fde68a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(x, y, w * 0.48, h * 0.4, 0, 0, Math.PI * 2);
+    ctx.fillStyle = state === 'wrong' ? '#991b1b' : '#15803d';
+    ctx.fill();
+    ctx.strokeStyle = state === 'correct' ? '#bbf7d0' : '#86efac';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawIllustratedPad(ctx, x, y, w, h, kind, state, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // 水下柔影，增加漂浮悬浮纵深
+  ctx.fillStyle = 'rgba(2, 20, 24, 0.38)';
+  ctx.beginPath();
+  ctx.ellipse(x + 1, y + h * 0.24, w * 0.46, h * 0.34, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 答对/答错状态光环
+  if (state === 'correct' || state === 'wrong') {
+    ctx.strokeStyle = state === 'correct' ? '#4ade80' : '#f87171';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    if (kind === 'raft') {
+      roundRectPath(ctx, x - w * 0.51, y - h * 0.41, w * 1.02, h * 0.82, 14);
+    } else {
+      ctx.ellipse(x, y + 1, w * 0.52, h * 0.43, 0, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+
+  const key = kind === 'raft' ? 'padRaft' : 'padLeaf';
+  const img = getImage(key);
+  const drawW = kind === 'raft' ? w * 1.02 : w * 1.06;
+  const drawH = kind === 'raft' ? h * 1.04 : h * 1.18;
+  const ok = img && drawAspectImage(ctx, img, x, y, drawW, drawH, 0.5);
+  if (!ok) {
+    drawPadFallback(ctx, x, y, w, h, kind, state);
+  }
+  ctx.restore();
+}
+
 function drawPadText(ctx, pad, y, fontFamily) {
   const label = pad.option ? pad.option.label : '';
   if (!label) return;
 
-  const maxW = pad.w * 0.72;
+  const maxW = pad.w * 0.82;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -688,24 +846,46 @@ function drawPadText(ctx, pad, y, fontFamily) {
     }
   }
 
-  let fontSize = lines.length > 1 ? 12.5 : 15;
-  while (fontSize > 10) {
+  let fontSize = lines.length > 1 ? 12.2 : 14.8;
+  let widest = 0;
+  while (fontSize >= 10) {
     ctx.font = `700 ${fontSize}px ${fontFamily}`;
-    const widest = Math.max(...lines.map((ln) => ctx.measureText(ln).width));
+    widest = Math.max(...lines.map((ln) => ctx.measureText(ln).width));
     if (widest <= maxW) break;
-    fontSize -= 0.8;
+    fontSize -= 0.7;
   }
 
   ctx.font = `700 ${fontSize}px ${fontFamily}`;
-  ctx.fillStyle = '#022c22';
-  const lineGap = fontSize * 1.15;
-  const startY = lines.length > 1 ? y - lineGap * 0.5 : y;
+  const lineGap = fontSize * 1.18;
+  const pillW = Math.min(pad.w * 0.94, Math.max(54, widest + 16));
+  const pillH = lines.length > 1 ? fontSize * 2.55 + 6 : fontSize + 10;
+  const pillX = pad.x - pillW / 2;
+  const pillY = y - pillH / 2;
 
+  // 高对比深色磨砂药丸底板，保证精绘荷叶叶脉与木纹上的词汇一眼看清
+  roundRectPath(ctx, pillX, pillY, pillW, pillH, Math.min(12, pillH / 2));
+  ctx.fillStyle =
+    pad.state === 'wrong'
+      ? 'rgba(127, 29, 29, 0.92)'
+      : pad.state === 'correct'
+        ? 'rgba(20, 83, 45, 0.92)'
+        : 'rgba(5, 28, 25, 0.88)';
+  ctx.fill();
+  ctx.strokeStyle =
+    pad.state === 'wrong'
+      ? '#fca5a5'
+      : pad.state === 'correct'
+        ? '#86efac'
+        : 'rgba(254, 243, 199, 0.65)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  const startY = lines.length > 1 ? y - lineGap * 0.5 : y + 0.5;
   for (let i = 0; i < lines.length; i++) {
     const ly = startY + i * lineGap;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-    ctx.fillText(lines[i], pad.x, ly + 1.2);
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    ctx.fillText(lines[i], pad.x, ly + 1);
+    ctx.fillStyle = '#fefce8';
     ctx.fillText(lines[i], pad.x, ly);
   }
 }
@@ -717,8 +897,11 @@ export function drawRiverWorld(ctx, layout, fontFamily) {
     ctx.translate((Math.random() - 0.5) * amt * 2, (Math.random() - 0.5) * amt * 2);
   }
 
-  // 1) 河面柔和流动水波光纹
-  ctx.fillStyle = 'rgba(165, 243, 252, 0.08)';
+  // 1) 水下悠游锦鲤剪影（在荷叶下方流动）
+  drawSwimmingKoi(ctx, layout);
+
+  // 2) 河面柔和流动水波光纹
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.11)';
   for (let i = 0; i < causticNodes.length; i++) {
     const cn = causticNodes[i];
     const cx =
@@ -730,7 +913,7 @@ export function drawRiverWorld(ctx, layout, fontFamily) {
     ctx.fill();
   }
 
-  // 2) 水花扩散波纹
+  // 3) 水花扩散波纹
   for (let i = 0; i < game.ripples.length; i++) {
     const r = game.ripples[i];
     ctx.save();
@@ -743,83 +926,105 @@ export function drawRiverWorld(ctx, layout, fontFamily) {
     ctx.restore();
   }
 
-  // 3) 下一关预备行（远景荷叶/木筏，给河道连续纵深感）
+  // 4) 下一关预备行（远景荷叶/木筏，给河道连续纵深感）
   for (let i = 0; i < game.previewRow.pads.length; i++) {
     const p = game.previewRow.pads[i];
     const bob = Math.sin(game.waterPhase * 2.1 + p.bobPhase) * 2.0;
-    const spr = getPadSprite(p.kind, p.variant, 'preview', p.w * 0.78, p.h * 0.76);
-    ctx.drawImage(
-      spr.canvas,
-      p.x - spr.width / 2,
-      layout.previewY + bob - spr.height / 2,
-      spr.width,
-      spr.height,
-    );
+    drawIllustratedPad(ctx, p.x, layout.previewY + bob, p.w * 0.78, p.h * 0.74, p.kind, 'normal', 0.78);
   }
 
-  // 4) 当前待选词牌荷叶 / 木板
+  // 5) 当前待选词牌荷叶 / 木板
   for (let i = 0; i < game.activeRow.pads.length; i++) {
     const p = game.activeRow.pads[i];
     const bob = Math.sin(game.waterPhase * 2.6 + p.bobPhase) * 2.8;
     const py = layout.activeY + bob;
-    const spr = getPadSprite(p.kind, p.variant, p.state, p.w, p.h);
-    ctx.drawImage(spr.canvas, p.x - spr.width / 2, py - spr.height / 2, spr.width, spr.height);
+    drawIllustratedPad(ctx, p.x, py, p.w, p.h, p.kind, p.state, 1);
     drawPadText(ctx, p, py - 1, fontFamily);
   }
 
-  // 5) 脚下始发木栈台或落脚荷叶
+  // 6) 脚下始发木栈台或落脚荷叶
   const rp = game.ridingPad;
   const rBob = game.stepIndex === 0 ? 0 : Math.sin(game.waterPhase * 2.4) * 2.4;
   if (game.stepIndex === 0) {
-    // 起始安全小木栈台
-    const dockW = 132;
-    const dockH = 54;
-    const dx = rp.x - dockW / 2;
-    const dyDock = layout.frogY - dockH / 2 + 8;
-    ctx.fillStyle = 'rgba(2, 24, 34, 0.48)';
-    roundRectPath(ctx, dx + 2, dyDock + 7, dockW, dockH, 14);
-    ctx.fill();
-    ctx.fillStyle = '#78350f';
-    roundRectPath(ctx, dx, dyDock + 4, dockW, dockH, 14);
-    ctx.fill();
-    ctx.fillStyle = '#d97706';
-    ctx.strokeStyle = '#fef3c7';
-    ctx.lineWidth = 2;
-    roundRectPath(ctx, dx, dyDock, dockW, dockH, 14);
-    ctx.fill();
-    ctx.stroke();
+    const dockW = 166;
+    const dockH = 68;
+    const dyDock = layout.frogY + 12;
 
-    ctx.font = `700 12px ${fontFamily}`;
+    // 栈桥水下阴影
+    ctx.fillStyle = 'rgba(2, 20, 24, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(rp.x, dyDock + 18, dockW * 0.46, dockH * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const dockImg = getImage('dock');
+    const drewDock = dockImg && drawAspectImage(ctx, dockImg, rp.x, dyDock, dockW, dockH, 0.5);
+    if (!drewDock) {
+      ctx.fillStyle = '#b45309';
+      roundRectPath(ctx, rp.x - 68, dyDock - 24, 136, 48, 12);
+      ctx.fill();
+    }
+
+    // 精简岸台角标
+    const lblW = 88;
+    const lblH = 20;
+    roundRectPath(ctx, rp.x - lblW / 2, dyDock + 18, lblW, lblH, 10);
+    ctx.fillStyle = 'rgba(5, 28, 25, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.6)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.font = `700 10.5px ${fontFamily}`;
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fefce8';
-    ctx.fillText('安全起跳岸台', rp.x, dyDock + dockH - 10);
+    ctx.fillText('安全起跳岸台', rp.x, dyDock + 28.5);
   } else {
     const padState = rp.warn && Math.floor(game.waterPhase * 8) % 2 === 0 ? 'wrong' : 'normal';
-    const spr = getPadSprite(rp.kind, rp.variant, padState, 102, 62);
-    ctx.drawImage(
-      spr.canvas,
-      rp.x - spr.width / 2,
-      layout.frogY + rBob - spr.height / 2 + 4,
-      spr.width,
-      spr.height,
-    );
+    drawIllustratedPad(ctx, rp.x, layout.frogY + rBob + 6, 108, 66, rp.kind, padState, 1);
     if (rp.warn) {
-      ctx.font = `700 11px ${fontFamily}`;
+      roundRectPath(ctx, rp.x - 42, layout.frogY + rBob + 28, 84, 18, 9);
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.9)';
+      ctx.fill();
+      ctx.font = `700 10.5px ${fontFamily}`;
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.fillStyle = '#fde047';
-      ctx.fillText('⚠️ 靠近河岸', rp.x, layout.frogY + rBob + 34);
+      ctx.fillText('⚠️ 靠近河岸', rp.x, layout.frogY + rBob + 37.5);
     }
   }
 
-  // 6) 小青蛙精灵（含跳跃腾空影子缩放）
+  // 7) 宫崎骏手绘小青蛙精灵（含呼吸弹性与腾空投影）
   const f = game.frog;
-  const fSprite = getFrogSprite(f.state, f.blinkOpen);
-  const fw = 92;
-  const fh = 92;
+  const spriteKey = f.state === 'jump' ? 'frogJump' : f.state === 'fall' ? 'frogFall' : 'frogIdle';
+  const fImg = getImage(spriteKey);
   const fyOffset = f.state === 'idle' ? rBob : 0;
-  ctx.drawImage(fSprite, f.x - fw / 2, f.y + fyOffset - fh / 2 - 4, fw, fh);
+  const breath = f.state === 'idle' ? Math.sin(game.waterPhase * 3.2) * 0.032 : 0;
+  const scaleX = 1 - breath * 0.8;
+  const scaleY = 1 + breath;
+  const drawSize = f.state === 'jump' ? 88 : f.state === 'fall' ? 86 : 82;
 
-  // 7) 飞溅粒子 & 飘字反馈
+  ctx.save();
+  ctx.translate(f.x, f.y + fyOffset + 6);
+  // 脚下接地投影
+  const shadowScale = f.state === 'jump' ? 0.65 : 1;
+  ctx.fillStyle = 'rgba(2, 24, 24, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(0, 12, 22 * shadowScale, 8 * shadowScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.scale(scaleX, scaleY);
+  if (!(fImg && drawAspectImage(ctx, fImg, 0, 12, drawSize, drawSize, 0.88))) {
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.arc(0, -10, 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 8) 岸边漂浮暖黄萤火虫（柔和绘本氛围）
+  drawFireflies(ctx, layout);
+
+  // 9) 飞溅粒子 & 飘字反馈
   for (let i = 0; i < game.particles.length; i++) {
     const pt = game.particles[i];
     const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
