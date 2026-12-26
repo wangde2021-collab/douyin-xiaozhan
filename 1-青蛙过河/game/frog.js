@@ -267,6 +267,34 @@ export function startRandomChallenge(store, layout) {
   startLevel(lv, store, layout);
 }
 
+export function restoreRound(inRound, layout) {
+  if (!inRound || typeof inRound !== 'object') return false;
+  const lv = typeof inRound.level === 'number' ? Math.max(1, Math.min(TOTAL_LEVELS, Math.round(inRound.level))) : 1;
+  startLevel(lv, null, layout);
+
+  const maxStep = Math.max(0, game.config.steps - 1);
+  const step = typeof inRound.stepIndex === 'number' ? Math.max(0, Math.min(maxStep, Math.round(inRound.stepIndex))) : 0;
+  game.stepIndex = step;
+  game.score = typeof inRound.score === 'number' ? Math.max(0, Math.round(inRound.score)) : 0;
+  if (game.score > game.bestScore) game.bestScore = game.score;
+  game.hearts = typeof inRound.hearts === 'number' ? Math.max(1, Math.min(3, Math.round(inRound.hearts))) : 3;
+  game.combo = typeof inRound.combo === 'number' ? Math.max(0, Math.round(inRound.combo)) : 0;
+  game.bestCombo = typeof inRound.bestCombo === 'number' ? Math.max(game.combo, Math.round(inRound.bestCombo)) : game.combo;
+  game.correctCount = typeof inRound.correctCount === 'number' ? Math.max(0, Math.round(inRound.correctCount)) : step;
+  game.wrongWords = Array.isArray(inRound.wrongWords) ? inRound.wrongWords.slice(0, 12) : [];
+  game.isFirstStepFreeze = step === 0;
+  game.stepRemaining = game.config.timeLimitSec;
+  game.lastTickSec = -1;
+
+  game.question = buildStepQuestion(game.words[step], game.config.options);
+  game.nextQuestion = step + 1 < game.words.length ? buildStepQuestion(game.words[step + 1], game.config.options) : null;
+  const wHint = layout ? layout.width : 340;
+  game.activeRow.pads = buildRowPads(game.question, step, wHint);
+  game.previewRow.pads = buildRowPads(game.nextQuestion, step + 1, wHint);
+  if (layout) syncPadPositions(layout);
+  return true;
+}
+
 export function computeLayout(width, height, snapshot, isDetail) {
   const avoids = (snapshot && Array.isArray(snapshot.avoidAreas)) ? snapshot.avoidAreas : [];
   const sa = (snapshot && snapshot.safeArea) || {
@@ -426,10 +454,10 @@ export function paintFullBackground(ctx, layout) {
   ctx.drawImage(bg, 0, 0);
 }
 
-function handleMistake(reasonText, store, layout) {
+function handleMistake(reasonText, store, layout, shouldRecordWrong = true) {
   game.combo = 0;
   game.hearts = Math.max(0, game.hearts - 1);
-  if (game.question) recordWrongWord(game.question.target);
+  if (shouldRecordWrong && game.question) recordWrongWord(game.question.target);
   playWrong();
   playSplash();
   if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') {
@@ -603,10 +631,10 @@ function completeLanding(optionIdx, store, layout) {
     if (store) store.changed();
   } else {
     pad.state = 'wrong';
-    game.isFirstStepFreeze = false;
+    // 首步答错仍保留不限时，直到玩家成功跳上第一片正确荷叶
     game.frog.x = pad.x;
     game.frog.y = game.activeRow.y - 10;
-    handleMistake('选错啦！-1❤️', store, layout);
+    handleMistake('选错啦！-1❤️', store, layout, true);
   }
 }
 
@@ -781,7 +809,7 @@ export function tickGame(dt, store, freeze, layout) {
       game.frog.x = game.ridingPad.x;
       game.frog.y = layout.frogY - 14;
       if (game.ridingPad.x <= b.minX || game.ridingPad.x >= b.maxX) {
-        handleMistake('荷叶碰岸落水！', store, layout);
+        handleMistake('荷叶碰岸落水！', store, layout, false);
         return;
       }
     }
@@ -793,7 +821,7 @@ export function tickGame(dt, store, freeze, layout) {
       playTick();
     }
     if (game.stepRemaining <= 0) {
-      handleMistake('超时落水！-1❤️', store, layout);
+      handleMistake('超时落水！-1❤️', store, layout, false);
     }
   }
 }
@@ -1109,24 +1137,33 @@ export function drawRiverWorld(ctx, layout, fontFamily) {
         ctx,
         p.x,
         inY + bob,
-        p.w * 0.78,
-        p.h * 0.74,
+        p.w * 0.64,
+        p.h * 0.62,
         p.kind,
         'normal',
-        0.78 * scrollEase,
+        0.44 * scrollEase,
       );
     }
   }
 
-  // 5) 预备行（推进时从 previewY 平滑滑入 activeY 并放大显现词牌）
-  const prevScale = ss ? 0.78 + 0.22 * scrollEase : 0.78;
-  const prevAlpha = ss ? 0.78 + 0.22 * scrollEase : 0.78;
+  // 5) 预备行（远景明显缩小降透明，避免误以为可点击；推进时平滑放大显现词牌）
+  const prevScale = ss ? 0.64 + 0.36 * scrollEase : 0.64;
+  const prevAlpha = ss ? 0.44 + 0.56 * scrollEase : 0.44;
   const prevBaseY = ss ? layout.previewY + (layout.activeY - layout.previewY) * scrollEase : layout.previewY;
   for (let i = 0; i < game.previewRow.pads.length; i++) {
     const p = game.previewRow.pads[i];
     const bob = Math.sin(game.waterPhase * 2.1 + p.bobPhase) * 2.0;
     const py = prevBaseY + bob;
-    drawIllustratedPad(ctx, p.x, py, p.w * prevScale, p.h * (0.74 + 0.26 * (ss ? scrollEase : 0)), p.kind, 'normal', prevAlpha);
+    drawIllustratedPad(
+      ctx,
+      p.x,
+      py,
+      p.w * prevScale,
+      p.h * (0.62 + 0.38 * (ss ? scrollEase : 0)),
+      p.kind,
+      'normal',
+      prevAlpha,
+    );
     if (ss && scrollEase > 0.28) {
       drawPadText(ctx, p, py - 1, fontFamily, Math.min(1, (scrollEase - 0.28) / 0.72));
     }
@@ -1346,13 +1383,16 @@ export function drawTopHudAndPrompt(ctx, layout, fontFamily, opts) {
       : '#2dd4bf';
   ctx.fill();
 
-  // 卡片顶部小标签
+  // 卡片顶部小标签（窄屏自动缩短文案避免与步数重叠）
   ctx.font = `700 11px ${fontFamily}`;
   ctx.textAlign = 'left';
   ctx.fillStyle = '#5eead4';
   const stepText = `第 ${Math.min(game.stepIndex + 1, game.config.steps)}/${game.config.steps} 步`;
+  const stepW = ctx.measureText(stepText).width;
+  const fullFreezeLabel = '首步不限时 · 点击荷叶起跳';
+  const availRight = promptRect.w - 78 - 14 - stepW - 10;
   const timerLabel = game.isFirstStepFreeze
-    ? '首步不限时 · 点击荷叶起跳'
+    ? (promptRect.w >= 290 && ctx.measureText(fullFreezeLabel).width <= availRight ? fullFreezeLabel : '首步不限时')
     : `⏳ ${Math.max(0, game.stepRemaining).toFixed(1)}s`;
   ctx.fillText(stepText, promptRect.x + 14, promptRect.y + 15);
   ctx.textAlign = 'right';
@@ -1393,7 +1433,15 @@ export function drawTopHudAndPrompt(ctx, layout, fontFamily, opts) {
 
     ctx.font = `600 12px ${fontFamily}`;
     ctx.fillStyle = '#99f6e4';
-    ctx.fillText(game.question.promptSub, promptRect.x + 14, promptRect.y + 62);
+    let subText = String(game.question.promptSub || '').replace(/\s{2,}/g, ' ').trim();
+    const subMaxW = promptRect.w - 28;
+    if (ctx.measureText(subText).width > subMaxW) {
+      while (subText.length > 2 && ctx.measureText(subText + '…').width > subMaxW) {
+        subText = subText.slice(0, -1);
+      }
+      subText = subText.trimEnd() + '…';
+    }
+    ctx.fillText(subText, promptRect.x + 14, promptRect.y + 62);
   }
 
   return buttons;

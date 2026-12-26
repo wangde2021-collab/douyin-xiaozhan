@@ -1,4 +1,4 @@
-import { game, startLevel } from './game/frog.js';
+import { game, restoreRound, startLevel } from './game/frog.js';
 import { initAudio, isMuted, setAudioPaused, setMuted } from './lib/audio.js';
 import { createCloudProgress } from './lib/cloud-progress.js';
 import { pointerToCanvasUV } from './lib/pointer-coordinates.js';
@@ -34,6 +34,19 @@ const store = createCloudProgress(
     bestScore: game.bestScore,
     tierProgress: game.tierProgress,
     muted: isMuted(),
+    inRound:
+      !game.ended && game.stepIndex > 0
+        ? {
+            level: game.level,
+            stepIndex: game.stepIndex,
+            score: game.score,
+            hearts: game.hearts,
+            combo: game.combo,
+            bestCombo: game.bestCombo,
+            correctCount: game.correctCount,
+            wrongWords: game.wrongWords.slice(0, 12),
+          }
+        : null,
   }),
   (data) => {
     if (!data || typeof data !== 'object') return;
@@ -49,7 +62,11 @@ const store = createCloudProgress(
       }
     }
     if (typeof data.muted === 'boolean') setMuted(data.muted);
-    if (!game.hasTappedOnce && typeof data.level === 'number' && data.level > game.level) {
+    if (!game.hasTappedOnce && data.inRound && typeof data.inRound === 'object') {
+      restoreRound(data.inRound, null);
+      layoutKey = '';
+      relayout();
+    } else if (!game.hasTappedOnce && typeof data.level === 'number' && data.level > game.level) {
       startLevel(data.level, null, null);
     }
   },
@@ -214,6 +231,7 @@ safeAreaSub = dy.watchSafeArea((next) => {
 });
 
 window.addEventListener('pagehide', (event) => {
+  store.flushNow();
   if (event && event.persisted) return;
   if (safeAreaSub && typeof safeAreaSub.unsubscribe === 'function') safeAreaSub.unsubscribe();
 });
@@ -223,6 +241,7 @@ dy.onLifecycleChange((state) => {
   wanted = state && state.scene === 'detail' ? 'detail' : 'feed';
   setAudioPaused(!visible);
   if (!visible) {
+    store.flushNow();
     if (active) active.cancel();
     if (frameId !== null) {
       cancelAnimationFrame(frameId);

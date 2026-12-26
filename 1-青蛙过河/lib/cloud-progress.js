@@ -65,10 +65,23 @@ export function createCloudProgress(getSnapshot, mergeRestore) {
     }
   }
 
-  function changed() {
+  function flushNow() {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (!loaded || !dirty || saving) return;
+    void flush();
+  }
+
+  function changed(immediate = false) {
     dirty = true;
+    if (immediate) {
+      flushNow();
+      return;
+    }
     scheduleSave();
   }
 
-  return { start, changed };
+  return { start, changed, flushNow };
 }
