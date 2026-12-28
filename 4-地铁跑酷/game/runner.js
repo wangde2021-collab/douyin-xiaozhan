@@ -321,10 +321,10 @@ export function computeLayout(width, height, snapshot, isDetail) {
   const topRoadHalfW = Math.max(24, Math.round(botRoadHalfW * 0.16));
 
   const jumpBtnW = isCompactH ? 58 : 66;
-  const jumpBtnH = isCompactH ? 34 : 38;
+  const jumpBtnH = isCompactH ? 32 : 36;
   const jumpBtn = {
     x: clamp(effectiveCx + botRoadHalfW - jumpBtnW - 2, effectiveCx + 24, maxRoadRight - jumpBtnW - 2),
-    y: playerY - jumpBtnH * 0.42,
+    y: bannerY - jumpBtnH - (isCompactH ? 18 : 24),
     w: jumpBtnW,
     h: jumpBtnH,
   };

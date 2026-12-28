@@ -9,6 +9,24 @@ import {
   SHIELD_COMBO_GOAL,
 } from './runner.js';
 
+function loadRunnerSprite(src) {
+  const entry = { img: null, ready: false };
+  if (typeof Image === 'undefined') return entry;
+  const img = new Image();
+  img.onload = () => {
+    entry.ready = img.naturalWidth > 0;
+  };
+  img.src = src;
+  entry.img = img;
+  return entry;
+}
+
+const RUNNER_SPRITES = {
+  ride: loadRunnerSprite('assets/images/runner_ride.png'),
+  jump: loadRunnerSprite('assets/images/runner_jump.png'),
+  lean: loadRunnerSprite('assets/images/runner_lean.png'),
+};
+
 export function roundRectPath(ctx, x, y, w, h, r) {
   const rad = Math.min(r, w * 0.5, h * 0.5);
   ctx.beginPath();
@@ -635,119 +653,136 @@ function drawPickup(ctx, layout, pItem) {
 
 function drawRunnerSprite(ctx, layout) {
   const groundP = project(layout, game.laneX, 0);
-  const jumpPx = game.jumpY * (layout.isCompactH ? 52 : 66);
+  const jumpPx = game.jumpY * (layout.isCompactH ? 56 : 72);
+  const hoverBob = game.jumpY > 0.04 ? 0 : Math.sin(game.runPhase * 0.85) * 3.8;
   const px = groundP.x;
-  const py = groundP.y - jumpPx;
+  const py = groundP.y - jumpPx + hoverBob;
   const isFever = game.feverLeft > 0;
   const invBlink = game.invulnTimer > 0 && Math.floor(game.animTime * 16) % 2 === 0;
+  const spriteSize = layout.isCompactH ? 112 : 134;
 
-  // 地面接触阴影（随跳跃高度缩小淡出）
-  const shScale = clamp(1 - game.jumpY * 0.55, 0.38, 1);
-  ctx.fillStyle = isFever
-    ? 'rgba(232, 121, 249, ' + (0.45 * shScale).toFixed(2) + ')'
-    : 'rgba(0, 0, 0, ' + (0.55 * shScale).toFixed(2) + ')';
+  // 地面接触阴影 + 悬浮滑板霓虹倒影
+  const shScale = clamp(1 - game.jumpY * 0.55, 0.36, 1);
+  const glowR = 44 * shScale;
+  const padGlow = ctx.createRadialGradient(groundP.x, groundP.y + 4, 4, groundP.x, groundP.y + 4, glowR);
+  if (isFever) {
+    padGlow.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
+    padGlow.addColorStop(0.5, 'rgba(232, 121, 249, 0.28)');
+    padGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  } else {
+    padGlow.addColorStop(0, 'rgba(34, 211, 238, 0.45)');
+    padGlow.addColorStop(0.55, 'rgba(14, 165, 233, 0.16)');
+    padGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  }
+  ctx.fillStyle = padGlow;
   ctx.beginPath();
-  ctx.ellipse(groundP.x, groundP.y + 4, 28 * shScale, 9 * shScale, 0, 0, Math.PI * 2);
+  ctx.ellipse(groundP.x, groundP.y + 5, glowR, 14 * shScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(0, 0, 0, ' + (0.58 * shScale).toFixed(2) + ')';
+  ctx.beginPath();
+  ctx.ellipse(groundP.x, groundP.y + 4, 30 * shScale, 9 * shScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.save();
   ctx.translate(px, py);
-  ctx.rotate(game.lean);
   if (invBlink) ctx.globalAlpha = 0.5;
 
-  // 悬浮滑板 + 尾焰
-  const boardTilt = Math.sin(game.runPhase * 0.5) * 1.5;
-  ctx.save();
-  ctx.translate(0, -4 + boardTilt);
-  roundRectPath(ctx, -23, -5, 46, 11, 5.5);
-  ctx.fillStyle = isFever ? '#e879f9' : '#0ea5e9';
-  ctx.fill();
-  ctx.strokeStyle = isFever ? '#fef08a' : '#a5f3fc';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  // 根据当前状态动态切换 3D 动作帧
+  let activeSprite = RUNNER_SPRITES.ride;
+  let flipX = false;
+  let extraRot = game.lean * 0.28;
+  let scaleX = 1;
+  let scaleY = 1;
 
-  // 等离子推进尾焰（跳跃或 Fever 更明显）
-  const flameLen = (isFever ? 22 : game.jumpY > 0.05 ? 16 : 9) + Math.sin(game.animTime * 36) * 4;
-  for (const fx of [-11, 11]) {
-    ctx.fillStyle = isFever ? 'rgba(253, 224, 71, 0.85)' : 'rgba(34, 211, 238, 0.85)';
+  if (game.jumpY > 0.05) {
+    activeSprite = RUNNER_SPRITES.jump;
+    extraRot = game.lean * 0.35;
+    scaleY = 1.03;
+    scaleX = 0.98;
+  } else if (Math.abs(game.lean) > 0.08) {
+    activeSprite = RUNNER_SPRITES.lean;
+    flipX = game.lean < 0;
+    extraRot = game.lean * 0.16;
+  } else {
+    extraRot = Math.sin(game.runPhase * 0.45) * 0.032;
+    const breath = Math.sin(game.runPhase * 0.85) * 0.014;
+    scaleY = 1 + breath;
+    scaleX = 1 - breath * 0.6;
+  }
+
+  // Fever 狂热光环
+  if (isFever) {
+    const auraR = spriteSize * 0.56 + Math.sin(game.animTime * 14) * 4;
+    const fAura = ctx.createRadialGradient(0, -spriteSize * 0.45, 10, 0, -spriteSize * 0.45, auraR);
+    fAura.addColorStop(0, 'rgba(253, 224, 71, 0.35)');
+    fAura.addColorStop(0.55, 'rgba(232, 121, 249, 0.22)');
+    fAura.addColorStop(1, 'rgba(232, 121, 249, 0)');
+    ctx.fillStyle = fAura;
     ctx.beginPath();
-    ctx.moveTo(fx - 4, 5);
-    ctx.lineTo(fx + 4, 5);
-    ctx.lineTo(fx, 5 + flameLen);
-    ctx.closePath();
+    ctx.arc(0, -spriteSize * 0.45, auraR, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // 滑板下方柔和等离子推进光晕（与 3D 渲染风格自然融合）
+  const thrustR = (isFever ? 22 : game.jumpY > 0.05 ? 18 : 11) + Math.sin(game.animTime * 32) * 3;
+  for (const fx of [-20, 20]) {
+    const tGrad = ctx.createRadialGradient(fx, 0, 1, fx, 4, thrustR);
+    if (isFever) {
+      tGrad.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+      tGrad.addColorStop(0.4, 'rgba(253, 224, 71, 0.55)');
+      tGrad.addColorStop(1, 'rgba(232, 121, 249, 0)');
+    } else {
+      tGrad.addColorStop(0, 'rgba(224, 242, 254, 0.72)');
+      tGrad.addColorStop(0.42, 'rgba(34, 211, 238, 0.42)');
+      tGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    }
+    ctx.fillStyle = tGrad;
+    ctx.beginPath();
+    ctx.ellipse(fx, 4, thrustR * 0.62, thrustR * 1.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.rotate(extraRot);
+  ctx.scale(flipX ? -scaleX : scaleX, scaleY);
+
+  if (activeSprite.ready && activeSprite.img) {
+    ctx.drawImage(
+      activeSprite.img,
+      -spriteSize * 0.5,
+      -spriteSize + 8,
+      spriteSize,
+      spriteSize,
+    );
+  } else {
+    // 解码完成前的极简占位剪影（首帧兜底）
+    roundRectPath(ctx, -20, -68, 40, 62, 12);
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.6)';
+    ctx.fill();
+  }
+
   ctx.restore();
 
-  // 双腿微摆
-  const stride = game.jumpY > 0.05 ? 0 : Math.sin(game.runPhase) * 4;
-  ctx.fillStyle = '#0f172a';
-  roundRectPath(ctx, -13, -30 + stride * 0.4, 9, 24, 4);
-  ctx.fill();
-  roundRectPath(ctx, 4, -30 - stride * 0.4, 9, 24, 4);
-  ctx.fill();
-  // 荧光跑鞋
-  ctx.fillStyle = isFever ? '#facc15' : '#22d3ee';
-  roundRectPath(ctx, -15, -10 + stride * 0.4, 13, 6, 3);
-  ctx.fill();
-  roundRectPath(ctx, 2, -10 - stride * 0.4, 13, 6, 3);
-  ctx.fill();
-
-  // 潮流机能夹克躯干（背面 3/4 视角）
-  const bob = game.jumpY > 0.05 ? -2 : Math.abs(Math.cos(game.runPhase)) * -2.5;
-  roundRectPath(ctx, -17, -58 + bob, 34, 31, 10);
-  ctx.fillStyle = isFever ? '#701a75' : '#1e293b';
-  ctx.fill();
-  ctx.strokeStyle = isFever ? '#f0abfc' : '#38bdf8';
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-
-  // 背部发光闪电/能量条背包
-  roundRectPath(ctx, -9, -53 + bob, 18, 20, 5);
-  ctx.fillStyle = '#0f172a';
-  ctx.fill();
-  ctx.fillStyle = isFever ? '#fde047' : '#22d3ee';
-  ctx.fillRect(-3, -49 + bob, 6, 12);
-
-  // 手臂摆动
-  ctx.fillStyle = '#334155';
-  roundRectPath(ctx, -23, -55 + bob - stride * 0.5, 7, 20, 3.5);
-  ctx.fill();
-  roundRectPath(ctx, 16, -55 + bob + stride * 0.5, 7, 20, 3.5);
-  ctx.fill();
-
-  // 头部与霓虹耳机
-  ctx.fillStyle = '#f1f5f9';
-  ctx.beginPath();
-  ctx.arc(0, -70 + bob, 12.5, 0, Math.PI * 2);
-  ctx.fill();
-  // 深色潮酷头发
-  ctx.fillStyle = isFever ? '#ec4899' : '#0ea5e9';
-  ctx.beginPath();
-  ctx.arc(0, -73 + bob, 12.5, Math.PI * 0.92, Math.PI * 2.08);
-  ctx.fill();
-  // 发光耳机罩
-  ctx.fillStyle = isFever ? '#fde047' : '#22d3ee';
-  roundRectPath(ctx, -15, -75 + bob, 5, 11, 2.5);
-  ctx.fill();
-  roundRectPath(ctx, 10, -75 + bob, 5, 11, 2.5);
-  ctx.fill();
-
-  // 学霸护盾球罩
+  // 学霸护盾球罩（独立于翻转，始终居中包裹 3D 角色）
   if (game.shield) {
-    const shR = 44 + Math.sin(game.animTime * 6) * 2;
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    const shR = spriteSize * 0.5 + Math.sin(game.animTime * 6) * 2.5;
+    ctx.save();
+    ctx.translate(px, py - spriteSize * 0.44);
+    const shGrad = ctx.createRadialGradient(0, -shR * 0.2, shR * 0.2, 0, 0, shR);
+    shGrad.addColorStop(0, 'rgba(125, 211, 252, 0.04)');
+    shGrad.addColorStop(0.75, 'rgba(56, 189, 248, 0.14)');
+    shGrad.addColorStop(1, 'rgba(125, 211, 252, 0.36)');
+    ctx.fillStyle = shGrad;
     ctx.beginPath();
-    ctx.arc(0, -40, shR, 0, Math.PI * 2);
+    ctx.arc(0, 0, shR, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.88)';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(0, -40, shR, 0, Math.PI * 2);
+    ctx.arc(0, 0, shR, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
   }
-
-  ctx.restore();
 }
 
 function drawSpeedLines(ctx, layout) {
