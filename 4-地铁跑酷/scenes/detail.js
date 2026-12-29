@@ -226,7 +226,7 @@ function drawTierPicker(ctx, layout, font, buttons) {
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 18px ' + font;
   ctx.fillStyle = '#f8fafc';
-  ctx.fillText('选择地铁词库线路（8,073 词）', cx, topY + 28, w - 20);
+  ctx.fillText('选择高校实景词库线路（8,073 词）', cx, topY + 28, w - 20);
 
   let y = topY + 54;
   const rowW = w - 24;

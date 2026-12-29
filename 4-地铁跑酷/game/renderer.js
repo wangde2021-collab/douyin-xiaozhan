@@ -1,3 +1,4 @@
+import { getCampusRoute } from '../data/campus-routes.js';
 import { getTierMeta } from '../data/vocab.js';
 import {
   clamp,
@@ -77,46 +78,286 @@ export function drawSpeakerIcon(ctx, cx, cy, size, color, muted) {
   ctx.restore();
 }
 
-function drawSkyline(ctx, w, horizonY, isFever) {
-  const buildings = [
-    { x: 0.0, bw: 0.09, bh: 92 },
-    { x: 0.08, bw: 0.07, bh: 124 },
-    { x: 0.14, bw: 0.09, bh: 74 },
-    { x: 0.22, bw: 0.06, bh: 108 },
-    { x: 0.28, bw: 0.08, bh: 56 },
-    { x: 0.64, bw: 0.08, bh: 62 },
-    { x: 0.72, bw: 0.07, bh: 112 },
-    { x: 0.79, bw: 0.08, bh: 82 },
-    { x: 0.86, bw: 0.07, bh: 132 },
-    { x: 0.92, bw: 0.09, bh: 88 },
-  ];
-  const baseColor = isFever ? 'rgba(32, 12, 54, 0.88)' : 'rgba(7, 11, 28, 0.9)';
-  const winColor = isFever ? 'rgba(244, 114, 182, 0.55)' : 'rgba(34, 211, 238, 0.42)';
-  const altWin = isFever ? 'rgba(253, 224, 71, 0.5)' : 'rgba(192, 132, 252, 0.35)';
+const AMBIENT_PARTICLES = Array.from({ length: 18 }, (_, i) => ({
+  xFrac: (i * 0.137 + 0.05) % 1,
+  yFrac: (i * 0.219 + 0.12) % 1,
+  speedY: 0.05 + (i % 5) * 0.022,
+  swayAmp: 0.015 + (i % 4) * 0.008,
+  swayFreq: 1.2 + (i % 3) * 0.5,
+  size: 2.8 + (i % 4) * 1.1,
+  phase: i * 1.1,
+  rot: (i * 0.7) % Math.PI,
+}));
 
-  for (let i = 0; i < buildings.length; i++) {
-    const b = buildings[i];
-    const bx = Math.floor(b.x * w);
-    const bw = Math.ceil(b.bw * w);
-    const by = horizonY - b.bh * 0.55;
-    ctx.fillStyle = baseColor;
-    ctx.fillRect(bx, by, bw, horizonY - by + 26);
+function getActiveRoute() {
+  return getCampusRoute(game.cfg.tier, game.level);
+}
 
-    ctx.strokeStyle = isFever ? 'rgba(240, 171, 252, 0.28)' : 'rgba(34, 211, 238, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, horizonY - by + 2);
+function drawCampusBackdrop(ctx, w, horizonY, route, isFever) {
+  const entry = route.imageEntry;
+  if (!entry || !entry.ready || !entry.img) return;
 
-    // 霓虹点阵窗灯
-    for (let ry = by + 10; ry < horizonY - 8; ry += 12) {
-      for (let cx = bx + 5; cx < bx + bw - 6; cx += 9) {
-        const hash = (i * 17 + Math.round(ry) + Math.round(cx)) % 7;
-        if (hash < 3) {
-          ctx.fillStyle = hash === 0 ? altWin : winColor;
-          ctx.fillRect(cx, ry, 4, 3);
-        }
+  // 把真实高校地标图绘制在地平线之上，形成有真实景深感的天空与远景地标穹顶
+  const bandTop = Math.max(0, horizonY - 225);
+  const bandH = horizonY - bandTop + 4;
+  const img = entry.img;
+  const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const targetRatio = w / Math.max(1, bandH);
+  let sx = 0;
+  let sy = 0;
+  let sw = img.naturalWidth;
+  let sh = img.naturalHeight;
+  if (imgRatio > targetRatio) {
+    sw = img.naturalHeight * targetRatio;
+    sx = (img.naturalWidth - sw) * 0.5;
+  } else {
+    sh = img.naturalWidth / targetRatio;
+    sy = (img.naturalHeight - sh) * 0.42;
+  }
+
+  ctx.save();
+  ctx.globalAlpha = isFever ? 0.52 : 0.78;
+  ctx.drawImage(img, sx, sy, sw, sh, 0, bandTop, w, bandH);
+  ctx.restore();
+
+  // 顶部渐变融进 HUD 暗夜天空，保证题目卡文字清晰
+  const topFade = ctx.createLinearGradient(0, bandTop, 0, bandTop + 108);
+  topFade.addColorStop(0, isFever ? '#140529' : route.skyTop);
+  topFade.addColorStop(0.52, isFever ? 'rgba(43, 11, 78, 0.55)' : 'rgba(12, 18, 42, 0.32)');
+  topFade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = topFade;
+  ctx.fillRect(0, bandTop, w, 108);
+}
+
+function drawRoadsideBuilding(ctx, layout, side, z, route) {
+  const f = project(layout, side * 2.55, Math.min(1.0, z + 0.14));
+  const n = project(layout, side * 2.55, z);
+  const innerF = project(layout, side * 2.02, Math.min(1.0, z + 0.14));
+  const innerN = project(layout, side * 2.02, z);
+  const hF = Math.max(10, 148 * f.scale);
+  const hN = Math.max(14, 148 * n.scale);
+  const alpha = clamp((1.05 - z) * 2.0, 0.15, 0.96);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // 朝向大道的 3D 透视立面墙体
+  ctx.beginPath();
+  ctx.moveTo(innerF.x, innerF.y - hF);
+  ctx.lineTo(innerN.x, innerN.y - hN);
+  ctx.lineTo(innerN.x, innerN.y + 4 * n.scale);
+  ctx.lineTo(innerF.x, innerF.y + 2 * f.scale);
+  ctx.closePath();
+  ctx.fillStyle = route.buildingColor;
+  ctx.fill();
+
+  // 墙面边缘高光与飞檐屋顶
+  ctx.strokeStyle = route.buildingTrim;
+  ctx.globalAlpha = alpha * 0.35;
+  ctx.lineWidth = Math.max(1, 1.8 * n.scale);
+  ctx.stroke();
+
+  ctx.globalAlpha = alpha;
+  // 坡屋顶/屋檐挑出
+  ctx.beginPath();
+  ctx.moveTo(innerF.x - side * 4 * f.scale, innerF.y - hF);
+  ctx.lineTo(innerN.x - side * 6 * n.scale, innerN.y - hN);
+  ctx.lineTo(n.x + side * 24 * n.scale, n.y - hN - 18 * n.scale);
+  ctx.lineTo(f.x + side * 20 * f.scale, f.y - hF - 14 * f.scale);
+  ctx.closePath();
+  ctx.fillStyle = route.roofColor;
+  ctx.fill();
+
+  // 透视窗格灯光（3 行 × 2 列）
+  for (let r = 0; r < 3; r++) {
+    const ryFrac = 0.24 + r * 0.24;
+    for (let c = 0; c < 2; c++) {
+      const t0 = 0.18 + c * 0.42;
+      const t1 = t0 + 0.24;
+      const x0 = innerF.x + (innerN.x - innerF.x) * t0;
+      const x1 = innerF.x + (innerN.x - innerF.x) * t1;
+      const yTop0 = innerF.y + (innerN.y - innerF.y) * t0 - (hF + (hN - hF) * t0) * ryFrac;
+      const yTop1 = innerF.y + (innerN.y - innerF.y) * t1 - (hF + (hN - hF) * t1) * ryFrac;
+      const wh = Math.max(3, 16 * (f.scale + (n.scale - f.scale) * t0));
+      ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(254, 240, 138, 0.55)' : 'rgba(186, 230, 253, 0.32)';
+      ctx.beginPath();
+      ctx.moveTo(x0, yTop0);
+      ctx.lineTo(x1, yTop1);
+      ctx.lineTo(x1, yTop1 + wh);
+      ctx.lineTo(x0, yTop0 + wh);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawRoadsideTree(ctx, layout, side, z, route) {
+  const p = project(layout, side * 1.98, z);
+  const sc = p.scale;
+  const alpha = clamp((1.05 - z) * 2.1, 0.18, 1);
+  if (sc < 0.08) return;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // 树影投射到石砖人行道
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  ctx.beginPath();
+  ctx.ellipse(p.x - side * 8 * sc, p.y + 2, 26 * sc, 7 * sc, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const trunkH = 54 * sc;
+  const trunkW = Math.max(2.5, 9 * sc);
+  ctx.fillStyle = '#3f2e24';
+  if (route.treeType === 'palm') {
+    // 厦门大学海风棕榈树（微弯树干 + 放射叶冠）
+    ctx.strokeStyle = '#5c4033';
+    ctx.lineWidth = Math.max(2.5, 7 * sc);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.quadraticCurveTo(p.x - side * 10 * sc, p.y - trunkH * 0.55, p.x - side * 4 * sc, p.y - trunkH * 1.25);
+    ctx.stroke();
+
+    const cx = p.x - side * 4 * sc;
+    const cy = p.y - trunkH * 1.25;
+    for (let i = 0; i < 6; i++) {
+      const ang = -Math.PI * 0.9 + i * 0.62;
+      ctx.strokeStyle = route.treeColors[i % route.treeColors.length];
+      ctx.lineWidth = Math.max(2, 6 * sc);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.quadraticCurveTo(
+        cx + Math.cos(ang) * 26 * sc,
+        cy + Math.sin(ang) * 16 * sc - 8 * sc,
+        cx + Math.cos(ang) * 42 * sc,
+        cy + Math.sin(ang) * 18 * sc + 16 * sc,
+      );
+      ctx.stroke();
+    }
+  } else {
+    // 樱花 / 银杏 / 梧桐 3D 多层立体树冠
+    ctx.fillRect(p.x - trunkW * 0.5, p.y - trunkH, trunkW, trunkH + 2);
+    const cy = p.y - trunkH;
+    const puffs = [
+      { ox: -16, oy: 4, r: 22, c: route.treeColors[0] },
+      { ox: 16, oy: 4, r: 22, c: route.treeColors[0] },
+      { ox: 0, oy: -12, r: 26, c: route.treeColors[1] },
+      { ox: -6, oy: -18, r: 16, c: route.treeColors[2] },
+    ];
+    for (let i = 0; i < puffs.length; i++) {
+      const pf = puffs[i];
+      ctx.fillStyle = pf.c;
+      ctx.beginPath();
+      ctx.arc(p.x + pf.ox * sc, cy + pf.oy * sc, Math.max(4, pf.r * sc), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawRoadsideLamp(ctx, layout, side, z, route, isFever) {
+  const p = project(layout, side * 1.72, z);
+  const sc = p.scale;
+  if (sc < 0.1) return;
+  const poleH = 88 * sc;
+  const bulbX = p.x - side * 14 * sc;
+  const bulbY = p.y - poleH;
+  const alpha = clamp((1.05 - z) * 2.1, 0.2, 1);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // 灯柱与弯臂
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = Math.max(1.5, 4 * sc);
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y);
+  ctx.lineTo(p.x, bulbY + 4 * sc);
+  ctx.quadraticCurveTo(p.x, bulbY, bulbX, bulbY);
+  ctx.stroke();
+
+  // 柔和发光灯头
+  const glowR = Math.max(6, 22 * sc);
+  const lg = ctx.createRadialGradient(bulbX, bulbY, 1, bulbX, bulbY, glowR);
+  lg.addColorStop(0, isFever ? 'rgba(253, 224, 71, 0.95)' : route.lampColor);
+  lg.addColorStop(0.45, isFever ? 'rgba(232, 121, 249, 0.45)' : route.lampGlow);
+  lg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = lg;
+  ctx.beginPath();
+  ctx.arc(bulbX, bulbY, glowR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 地面温暖光斑
+  const poolG = ctx.createRadialGradient(p.x - side * 12 * sc, p.y + 1, 2, p.x - side * 12 * sc, p.y + 1, 28 * sc);
+  poolG.addColorStop(0, isFever ? 'rgba(240, 171, 252, 0.25)' : route.lampGlow);
+  poolG.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = poolG;
+  ctx.beginPath();
+  ctx.ellipse(p.x - side * 12 * sc, p.y + 1, 28 * sc, 9 * sc, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawRoadsideScenery(ctx, layout, route, isFever) {
+  // 按纵深从远到近排布两侧 3D 校园建筑、特色行道树与路灯
+  const slots = 6;
+  const scroll = (game.trackScroll * 0.5) % 1;
+  for (let i = 0; i < slots; i++) {
+    const z = 0.96 - ((i + scroll) / slots) * 1.12;
+    if (z <= -0.18 || z >= 0.99) continue;
+    const parity = (i + Math.floor(game.distance * 0.05)) % 2 === 0;
+    for (const side of [-1, 1]) {
+      drawRoadsideBuilding(ctx, layout, side, z, route);
+      if (parity) {
+        drawRoadsideTree(ctx, layout, side, z - 0.03, route);
+      } else {
+        drawRoadsideLamp(ctx, layout, side, z, route, isFever);
       }
     }
   }
+}
+
+function drawAmbientParticles(ctx, layout, route) {
+  const { width, height } = layout;
+  const t = game.animTime;
+  ctx.save();
+  for (let i = 0; i < AMBIENT_PARTICLES.length; i++) {
+    const pt = AMBIENT_PARTICLES[i];
+    const py = ((pt.yFrac + t * pt.speedY) % 0.85) * height;
+    const px = (pt.xFrac + Math.sin(t * pt.swayFreq + pt.phase) * pt.swayAmp) * width;
+    const col = route.particleColors[i % route.particleColors.length];
+    ctx.fillStyle = col;
+    ctx.globalAlpha = route.particleType === 'spark'
+      ? 0.35 + 0.45 * Math.sin(t * 3 + pt.phase)
+      : 0.72;
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(pt.rot + Math.sin(t * 2 + pt.phase) * 0.8);
+    if (route.particleType === 'petal') {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pt.size * 1.4, pt.size * 0.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (route.particleType === 'leaf') {
+      ctx.beginPath();
+      ctx.moveTo(0, -pt.size * 1.4);
+      ctx.lineTo(pt.size * 1.1, pt.size);
+      ctx.lineTo(-pt.size * 1.1, pt.size);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, pt.size * 0.75, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 export function paintFullBackground(ctx, canvas, layout) {
@@ -126,100 +367,103 @@ export function paintFullBackground(ctx, canvas, layout) {
 
   const isFever = game.feverLeft > 0;
   const horizonY = layout.track.horizonY;
-  const cx = layout.track.cx;
+  const route = getActiveRoute();
 
-  // 主背景：深赛博蓝紫渐变，Fever 切换到电浆品红金光
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+  // 主背景天空渐变（匹配当前高校线路时段氛围）
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY + 12);
   if (isFever) {
     skyGrad.addColorStop(0, '#140529');
-    skyGrad.addColorStop(0.28, '#2b0b4e');
-    skyGrad.addColorStop(0.45, '#4c1458');
-    skyGrad.addColorStop(0.68, '#100a28');
-    skyGrad.addColorStop(1, '#04050f');
+    skyGrad.addColorStop(0.55, '#3b0e5a');
+    skyGrad.addColorStop(1, '#701a75');
   } else {
-    skyGrad.addColorStop(0, '#040714');
-    skyGrad.addColorStop(0.26, '#0a1233');
-    skyGrad.addColorStop(0.44, '#181447');
-    skyGrad.addColorStop(0.65, '#090f28');
-    skyGrad.addColorStop(1, '#040712');
+    skyGrad.addColorStop(0, route.skyTop);
+    skyGrad.addColorStop(0.6, route.skyMid);
+    skyGrad.addColorStop(1, route.horizonTint);
   }
   ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, 0, width, horizonY + 12);
 
-  // 地平线霓虹极光
-  const glowR = Math.max(width * 0.56, 210);
-  const aura = ctx.createRadialGradient(cx, horizonY, 6, cx, horizonY, glowR);
-  if (isFever) {
-    aura.addColorStop(0, 'rgba(253, 224, 71, 0.52)');
-    aura.addColorStop(0.32, 'rgba(232, 121, 249, 0.32)');
-    aura.addColorStop(1, 'rgba(15, 6, 38, 0)');
-  } else {
-    aura.addColorStop(0, 'rgba(34, 211, 238, 0.38)');
-    aura.addColorStop(0.38, 'rgba(139, 92, 246, 0.2)');
-    aura.addColorStop(1, 'rgba(8, 12, 32, 0)');
-  }
-  ctx.fillStyle = aura;
-  ctx.fillRect(0, horizonY - glowR * 0.85, width, glowR * 1.4);
+  // 真实中国大学地标实景远景
+  drawCampusBackdrop(ctx, width, horizonY, route, isFever);
 
-  // 远景赛博城市剪影
-  drawSkyline(ctx, width, horizonY, isFever);
-
-  // 隧道侧翼透视网格光墙
+  // 地面远近景深底色
   const floorGrad = ctx.createLinearGradient(0, horizonY, 0, height);
-  floorGrad.addColorStop(0, isFever ? 'rgba(42, 12, 66, 0.85)' : 'rgba(10, 16, 40, 0.85)');
-  floorGrad.addColorStop(0.5, '#070b1d');
-  floorGrad.addColorStop(1, '#03060f');
+  floorGrad.addColorStop(0, isFever ? '#2e0f48' : route.groundTop);
+  floorGrad.addColorStop(0.42, isFever ? '#120b24' : '#0f1426');
+  floorGrad.addColorStop(1, isFever ? '#04050f' : route.groundBot);
   ctx.fillStyle = floorGrad;
   ctx.fillRect(0, horizonY, width, height - horizonY);
 
-  // 地平线霓虹扫描线
-  ctx.strokeStyle = isFever ? 'rgba(240, 171, 252, 0.7)' : 'rgba(34, 211, 238, 0.55)';
-  ctx.lineWidth = 1.5;
+  // 在地面填充之后叠加大气雾化融合带，彻底消除地标图与地面之间的硬切缝
+  const seamMist = ctx.createLinearGradient(0, horizonY - 62, 0, horizonY + 46);
+  seamMist.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  seamMist.addColorStop(0.42, isFever ? 'rgba(62, 18, 86, 0.52)' : route.fogColor);
+  seamMist.addColorStop(0.58, isFever ? '#2e0f48' : route.groundTop);
+  seamMist.addColorStop(1, 'rgba(15, 20, 38, 0)');
+  ctx.fillStyle = seamMist;
+  ctx.fillRect(0, horizonY - 62, width, 108);
+
+  // 地平线柔和天际辉光带
+  ctx.strokeStyle = isFever ? 'rgba(240, 171, 252, 0.55)' : route.accentGlow;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.moveTo(0, horizonY);
   ctx.lineTo(width, horizonY);
   ctx.stroke();
-
-  // 滚动地铁拱门灯环（营造高速前进的地下隧道纵深感）
-  const archCount = 5;
-  for (let i = 0; i < archCount; i++) {
-    const z = (i / archCount) + (1 - game.trackScroll * 0.25) / archCount - 0.12;
-    if (z <= -0.05 || z >= 1.05) continue;
-    const p = project(layout, 0, z);
-    const rx = p.roadHalfW * 1.24;
-    const ry = Math.max(12, p.roadHalfW * 0.92);
-    const alpha = clamp((1 - z) * 0.36, 0.04, 0.3);
-    ctx.strokeStyle = isFever
-      ? 'rgba(244, 114, 182, ' + alpha.toFixed(2) + ')'
-      : 'rgba(56, 189, 248, ' + alpha.toFixed(2) + ')';
-    ctx.lineWidth = Math.max(1, 2.8 * p.scale);
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, rx, ry, 0, Math.PI, Math.PI * 2);
-    ctx.stroke();
-  }
 }
 
 function drawTrackSurface(ctx, layout) {
-  const { cx, horizonY, playerY, topRoadHalfW, botRoadHalfW } = layout.track;
+  const { horizonY, playerY } = layout.track;
   const isFever = game.feverLeft > 0;
+  const route = getActiveRoute();
   const nearP = project(layout, 0, -0.22);
   const farP = project(layout, 0, 1.0);
 
-  // 轨道基座梯形
+  // 两侧 3D 校园人行道宽带
+  for (const side of [-1, 1]) {
+    const fIn = project(layout, side * 1.56, 1.0);
+    const fOut = project(layout, side * 2.35, 1.0);
+    const nIn = project(layout, side * 1.56, -0.22);
+    const nOut = project(layout, side * 2.35, -0.22);
+    ctx.beginPath();
+    ctx.moveTo(fIn.x, fIn.y);
+    ctx.lineTo(fOut.x, fOut.y);
+    ctx.lineTo(nOut.x, nOut.y);
+    ctx.lineTo(nIn.x, nIn.y);
+    ctx.closePath();
+    ctx.fillStyle = route.sidewalkColor;
+    ctx.fill();
+  }
+
+  // 主 3D 校园石砖大道（梯形透视路面）
   ctx.beginPath();
-  ctx.moveTo(farP.x - farP.roadHalfW * 1.08, farP.y);
-  ctx.lineTo(farP.x + farP.roadHalfW * 1.08, farP.y);
-  ctx.lineTo(nearP.x + nearP.roadHalfW * 1.08, nearP.y);
-  ctx.lineTo(nearP.x - nearP.roadHalfW * 1.08, nearP.y);
+  ctx.moveTo(farP.x - farP.roadHalfW * 1.04, farP.y);
+  ctx.lineTo(farP.x + farP.roadHalfW * 1.04, farP.y);
+  ctx.lineTo(nearP.x + nearP.roadHalfW * 1.04, nearP.y);
+  ctx.lineTo(nearP.x - nearP.roadHalfW * 1.04, nearP.y);
   ctx.closePath();
   const deckGrad = ctx.createLinearGradient(0, horizonY, 0, nearP.y);
-  deckGrad.addColorStop(0, '#0f172a');
-  deckGrad.addColorStop(0.45, '#111834');
-  deckGrad.addColorStop(1, '#090e24');
+  deckGrad.addColorStop(0, isFever ? '#2e104d' : route.roadTop);
+  deckGrad.addColorStop(0.55, isFever ? '#1e0b36' : '#1b2033');
+  deckGrad.addColorStop(1, isFever ? '#0b0618' : route.roadBot);
   ctx.fillStyle = deckGrad;
   ctx.fill();
 
-  // 当前所在轨道的荧光导轨高亮带
+  // 远端地平线天空在石砖大道上的柔和倒影
+  const refl = ctx.createLinearGradient(0, horizonY, 0, horizonY + 115);
+  refl.addColorStop(0, isFever ? 'rgba(244, 114, 182, 0.25)' : route.fogColor);
+  refl.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = refl;
+  ctx.beginPath();
+  ctx.moveTo(farP.x - farP.roadHalfW, farP.y);
+  ctx.lineTo(farP.x + farP.roadHalfW, farP.y);
+  const midP = project(layout, 0, 0.56);
+  ctx.lineTo(midP.x + midP.roadHalfW, midP.y);
+  ctx.lineTo(midP.x - midP.roadHalfW, midP.y);
+  ctx.closePath();
+  ctx.fill();
+
+  // 当前所在轨道的柔和引导光带
   const curLaneOff = game.lane - 1;
   const farL = project(layout, curLaneOff - 0.5, 1.0);
   const farR = project(layout, curLaneOff + 0.5, 1.0);
@@ -232,54 +476,35 @@ function drawTrackSurface(ctx, layout) {
   ctx.lineTo(nearL.x, nearL.y);
   ctx.closePath();
   const laneGlow = ctx.createLinearGradient(0, horizonY, 0, playerY + 40);
-  if (isFever) {
-    laneGlow.addColorStop(0, 'rgba(232, 121, 249, 0.06)');
-    laneGlow.addColorStop(1, 'rgba(250, 204, 21, 0.24)');
-  } else {
-    laneGlow.addColorStop(0, 'rgba(34, 211, 238, 0.04)');
-    laneGlow.addColorStop(1, 'rgba(34, 211, 238, 0.20)');
-  }
+  laneGlow.addColorStop(0, 'rgba(255, 255, 255, 0.02)');
+  laneGlow.addColorStop(1, isFever ? 'rgba(250, 204, 21, 0.22)' : route.accentGlow.replace('0.42', '0.20').replace('0.40', '0.20'));
   ctx.fillStyle = laneGlow;
   ctx.fill();
 
-  // 滚动枕木（霓虹暗纹）
+  // 滚动石砖接缝与轨道枕木
   const sleeperCount = 14;
   for (let i = 0; i < sleeperCount; i++) {
     const z = ((i + (1 - game.trackScroll)) / sleeperCount) * 1.18 - 0.18;
     if (z <= -0.2 || z >= 1.0) continue;
     const p = project(layout, 0, z);
-    const alpha = clamp((1 - z) * 0.42, 0.06, 0.36);
+    const alpha = clamp((1 - z) * 0.34, 0.06, 0.28);
     ctx.strokeStyle = isFever
       ? 'rgba(240, 171, 252, ' + alpha.toFixed(2) + ')'
-      : 'rgba(100, 116, 200, ' + alpha.toFixed(2) + ')';
-    ctx.lineWidth = Math.max(1, 3.6 * p.scale);
+      : 'rgba(226, 232, 240, ' + alpha.toFixed(2) + ')';
+    ctx.lineWidth = Math.max(1, 2.6 * p.scale);
     ctx.beginPath();
-    ctx.moveTo(p.x - p.roadHalfW * 0.98, p.y);
-    ctx.lineTo(p.x + p.roadHalfW * 0.98, p.y);
+    ctx.moveTo(p.x - p.roadHalfW * 0.99, p.y);
+    ctx.lineTo(p.x + p.roadHalfW * 0.99, p.y);
     ctx.stroke();
   }
 
-  // 6 条物理钢轨（每条车道 2 根）
-  for (let l = -1; l <= 1; l++) {
-    for (const side of [-0.26, 0.26]) {
-      const f = project(layout, l + side, 1.0);
-      const n = project(layout, l + side, -0.22);
-      ctx.strokeStyle = l === curLaneOff ? 'rgba(148, 233, 255, 0.65)' : 'rgba(148, 163, 184, 0.38)';
-      ctx.lineWidth = l === curLaneOff ? 2.1 : 1.5;
-      ctx.beginPath();
-      ctx.moveTo(f.x, f.y);
-      ctx.lineTo(n.x, n.y);
-      ctx.stroke();
-    }
-  }
-
-  // 车道分隔霓虹激光线
+  // 车道分隔虚线（简洁清晰）
   for (const div of [-0.5, 0.5]) {
     const f = project(layout, div, 1.0);
     const n = project(layout, div, -0.22);
-    ctx.strokeStyle = isFever ? 'rgba(253, 224, 71, 0.55)' : 'rgba(56, 189, 248, 0.48)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([12, 10]);
+    ctx.strokeStyle = isFever ? 'rgba(253, 224, 71, 0.65)' : 'rgba(248, 250, 252, 0.45)';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([16, 14]);
     ctx.lineDashOffset = -game.trackScroll * 44;
     ctx.beginPath();
     ctx.moveTo(f.x, f.y);
@@ -288,35 +513,57 @@ function drawTrackSurface(ctx, layout) {
     ctx.setLineDash([]);
   }
 
-  // 两侧主护栏发光边
-  for (const edge of [-1.54, 1.54]) {
-    const f = project(layout, edge, 1.0);
-    const n = project(layout, edge, -0.22);
-    ctx.strokeStyle = isFever ? '#e879f9' : '#22d3ee';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(f.x, f.y);
-    ctx.lineTo(n.x, n.y);
-    ctx.stroke();
+  // 立体 3D 石砌路缘石（顶面 + 垂直立面，明显增强厚度感）
+  for (const side of [-1, 1]) {
+    const fIn = project(layout, side * 1.5, 1.0);
+    const fOut = project(layout, side * 1.62, 1.0);
+    const nIn = project(layout, side * 1.5, -0.22);
+    const nOut = project(layout, side * 1.62, -0.22);
 
-    ctx.strokeStyle = isFever ? 'rgba(232,121,249,0.28)' : 'rgba(34,211,238,0.25)';
-    ctx.lineWidth = 9;
+    // 路缘石顶面
     ctx.beginPath();
-    ctx.moveTo(f.x, f.y);
-    ctx.lineTo(n.x, n.y);
+    ctx.moveTo(fIn.x, fIn.y - 2);
+    ctx.lineTo(fOut.x, fOut.y - 2);
+    ctx.lineTo(nOut.x, nOut.y - 8);
+    ctx.lineTo(nIn.x, nIn.y - 8);
+    ctx.closePath();
+    ctx.fillStyle = route.curbTop;
+    ctx.fill();
+
+    // 路缘石朝向赛道内侧立面
+    ctx.beginPath();
+    ctx.moveTo(fIn.x, fIn.y - 2);
+    ctx.lineTo(nIn.x, nIn.y - 8);
+    ctx.lineTo(nIn.x, nIn.y);
+    ctx.lineTo(fIn.x, fIn.y);
+    ctx.closePath();
+    ctx.fillStyle = route.curbSide;
+    ctx.fill();
+
+    // 极细霓虹导引边（保留轻盈科技感与跑酷速度感）
+    ctx.strokeStyle = isFever ? '#f0abfc' : route.accent;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(fIn.x, fIn.y - 2);
+    ctx.lineTo(nIn.x, nIn.y - 8);
     ctx.stroke();
   }
+
+  // 两侧夹道 3D 校园建筑、特色行道树与路灯
+  drawRoadsideScenery(ctx, layout, route, isFever);
 
   // 冷启动首题提示：在三条车道下端轻闪微弱方向点，零文字压迫
   if (!game.hasTappedOnce && !game.ended) {
     const pulse = 0.45 + 0.35 * Math.sin(game.animTime * 5.2);
     for (let l = 0; l < 3; l++) {
       const p = project(layout, l - 1, 0.14);
-      ctx.strokeStyle = 'rgba(34, 211, 238, ' + (l === game.lane ? pulse * 0.9 : pulse * 0.45).toFixed(2) + ')';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = (isFever ? '#f0abfc' : route.accent);
+      ctx.globalAlpha = l === game.lane ? pulse * 0.9 : pulse * 0.42;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.ellipse(p.x, p.y, 18 * p.scale + 10, 6 * p.scale + 3, 0, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.globalAlpha = 1;
     }
   }
 }
@@ -879,6 +1126,7 @@ function drawJumpButton(ctx, layout, font) {
 
 export function drawPlayfieldWorld(ctx, layout, font) {
   drawTrackSurface(ctx, layout);
+  drawAmbientParticles(ctx, layout, getActiveRoute());
   drawSpeedLines(ctx, layout);
 
   // 找出最近未结算的词门，保证其永远最清晰
@@ -1130,6 +1378,24 @@ export function drawTopHudAndPrompt(ctx, layout, font, muted, isDetail) {
       w - 28,
     );
     ctx.restore();
+  } else if (!game.ended) {
+    // 当前高校实景线路铭牌（纠偏条出现时自动让位）
+    const route = getActiveRoute();
+    const pillTxt = route.school + ' · ' + route.landmark;
+    ctx.font = 'bold 10.5px ' + font;
+    const tw = Math.min(w - 40, ctx.measureText(pillTxt).width + 24);
+    const ph = 21;
+    const px = cx - tw * 0.5;
+    roundRectPath(ctx, px, correctionY + 1, tw, ph, ph * 0.5);
+    ctx.fillStyle = 'rgba(8, 12, 28, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = route.accentGlow;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillText(pillTxt, cx, correctionY + 1 + ph * 0.5 + 0.5, tw - 14);
   }
 
   // 跳跃按钮热区

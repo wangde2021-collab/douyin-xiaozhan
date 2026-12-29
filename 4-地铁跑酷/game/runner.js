@@ -309,7 +309,7 @@ export function computeLayout(width, height, snapshot, isDetail) {
     ? botLimit - (isCompactH ? 16 : 20)
     : Math.min(Math.round(height * 0.802) - (isCompactH ? 12 : 16), botLimit - (isCompactH ? 12 : 16));
 
-  const skyGap = isCompactH ? 38 : clamp(Math.round((bannerY - promptBottom) * 0.14), 52, 74);
+  const skyGap = isCompactH ? 52 : clamp(Math.round((bannerY - promptBottom) * 0.20), 78, 108);
   const horizonY = promptBottom + skyGap;
   const playerY = bannerY - (isCompactH ? 58 : isDetail ? 88 : 76);
 
